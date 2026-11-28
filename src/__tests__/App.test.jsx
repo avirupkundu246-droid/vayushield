@@ -1,0 +1,146 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SAMPLE_SEVERE_SCENARIO } from '../data/presets';
+
+const mockFetchLiveAirQuality = vi.fn();
+const mockSearchCities = vi.fn();
+const mockGeneratePersonalizedPlan = vi.fn();
+const mockAskSmogAssistant = vi.fn();
+
+vi.mock('../services/airQuality', () => ({
+  fetchLiveAirQuality: (...args) => mockFetchLiveAirQuality(...args),
+  searchCities: (...args) => mockSearchCities(...args),
+}));
+
+vi.mock('../services/geminiService', async () => {
+  const actual = await vi.importActual('../services/geminiService');
+  return {
+    ...actual,
+    generatePersonalizedPlan: (...args) => mockGeneratePersonalizedPlan(...args),
+    askSmogAssistant: (...args) => mockAskSmogAssistant(...args),
+  };
+});
+
+import App from '../App';
+import { GeminiServiceError, buildDemoActionPlan } from '../services/geminiService';
+
+describe('VayuShield App Integration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_GEMINI_API_KEY', '');
+    localStorage.clear();
+    mockFetchLiveAirQuality.mockResolvedValue({
+      aqi: 215,
+      pm25: 138.2,
+      pm10: 210.5,
+      no2: 45.1,
+      co: 1120,
+      o3: 28,
+      timestamp: '2026-11-28T12:00',
+      source: 'Open-Meteo Live Air Quality API',
+      hourly: [{ hour: '12:00', pm25: 138.2, aqi: 215 }],
+    });
+    mockAskSmogAssistant.mockResolvedValue({
+      answer: 'Avoid outdoor play right now; AQI is elevated.',
+      mode: 'demo',
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('renders semantic landmarks and fetches live AQI on mount without auto-calling Gemini', async () => {
+    render(<App />);
+
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: /Primary actions/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByText('215')).toBeInTheDocument();
+    });
+
+    expect(mockFetchLiveAirQuality).toHaveBeenCalledTimes(1);
+    expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
+
+    // Switching city preset fetches live AQI but does NOT auto-trigger Gemini
+    fireEvent.click(screen.getByRole('button', { name: 'Kolkata' }));
+    await waitFor(() => {
+      expect(mockFetchLiveAirQuality).toHaveBeenCalledTimes(2);
+    });
+    expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
+  });
+
+  it('loads the Sample Severe Smog Scenario in one click and renders all 3 AI cards', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('215')).toBeInTheDocument());
+
+    const sampleBtn = screen.getByRole('button', { name: /Load Sample Severe Smog Scenario/i });
+    fireEvent.click(sampleBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('348')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Hazardous')).toBeInTheDocument();
+    expect(screen.getByText('Low-Emission Daily Routine')).toBeInTheDocument();
+    expect(screen.getByText('Indoor Air Quality (IAQ) Hacks')).toBeInTheDocument();
+    expect(screen.getByText('Sustainable Alternatives & Impact')).toBeInTheDocument();
+    expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
+  });
+
+  it('handles 429 rate-limit cleanly on explicit Generate click with countdown and human-readable banner', async () => {
+    mockGeneratePersonalizedPlan.mockRejectedValueOnce(
+      new GeminiServiceError('Free-tier rate limit reached — showing adaptive plan.', {
+        isRateLimit: true,
+        retryAfterSeconds: 45,
+      })
+    );
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('215')).toBeInTheDocument());
+
+    const generateBtns = screen.getAllByRole('button', { name: /Generate Personalized AI Plan/i });
+    fireEvent.click(generateBtns[0]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Free-tier rate limit reached — showing adaptive plan\. Retry in 45s\./i)
+      ).toBeInTheDocument();
+    });
+
+    const retryButtons = screen.getAllByRole('button', { name: /Retry in 45s/i });
+    expect(retryButtons.length).toBeGreaterThanOrEqual(1);
+    retryButtons.forEach((btn) => expect(btn).toBeDisabled());
+  });
+
+  it('opens Community Smog Assistant drawer and submits a quick-ask prompt', async () => {
+    mockGeneratePersonalizedPlan.mockResolvedValue({
+      plan: buildDemoActionPlan(
+        SAMPLE_SEVERE_SCENARIO.city,
+        SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
+        SAMPLE_SEVERE_SCENARIO.profile
+      ),
+      mode: 'demo',
+      modelUsed: 'Adaptive Environmental Rule Engine (Demo Mode)',
+    });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('215')).toBeInTheDocument());
+
+    const drawerToggle = screen.getByRole('button', {
+      name: /Expand Community Smog Assistant/i,
+    });
+    fireEvent.click(drawerToggle);
+
+    const quickAsk = screen.getByRole('button', {
+      name: /Is it safe for my 4-year-old to play outside right now\?/i,
+    });
+    fireEvent.click(quickAsk);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Avoid outdoor play right now; AQI is elevated\./i)).toBeInTheDocument();
+    });
+    expect(mockAskSmogAssistant).toHaveBeenCalledTimes(1);
+  });
+});

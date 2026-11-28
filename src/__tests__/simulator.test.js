@@ -1,0 +1,60 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import React from 'react';
+import { describe, expect, it } from 'vitest';
+import ChoiceImpactSimulator from '../components/ChoiceImpactSimulator';
+import { SIMULATOR_ACTIONS } from '../data/presets';
+import { calculateSimulatorMetrics } from '../utils/simulatorMath';
+
+describe('Choice Impact Simulator Math', () => {
+  it('returns zero reduction and zero CO2 savings when no habits are active', () => {
+    const result = calculateSimulatorMetrics([], {}, 300);
+    expect(result.pm25ReductionPct).toBe(0);
+    expect(result.annualCo2SavedKg).toBe(0);
+    expect(result.lungScore).toBeGreaterThanOrEqual(22);
+  });
+
+  it('scales CO2 saved and PM2.5 reduction dynamically with slider distance', () => {
+    const lowCommute = calculateSimulatorMetrics(['metro-commute'], { 'metro-commute': 4 }, 250);
+    const highCommute = calculateSimulatorMetrics(['metro-commute'], { 'metro-commute': 20 }, 250);
+
+    expect(highCommute.annualCo2SavedKg).toBeGreaterThan(lowCommute.annualCo2SavedKg);
+    expect(highCommute.pm25ReductionPct).toBeGreaterThan(lowCommute.pm25ReductionPct);
+  });
+
+  it('caps compound PM2.5 reduction at 86% and maximizes lung score when all protections active', () => {
+    const allIds = SIMULATOR_ACTIONS.map((a) => a.id);
+    const maxResult = calculateSimulatorMetrics(
+      allIds,
+      { 'metro-commute': 30, 'clean-air-room': 24 },
+      348
+    );
+
+    expect(maxResult.pm25ReductionPct).toBe(86);
+    expect(maxResult.annualCo2SavedKg).toBeGreaterThan(1500);
+    expect(maxResult.lungScore).toBe(98);
+  });
+});
+
+describe('ChoiceImpactSimulator Component', () => {
+  it('recalculates displayed metrics in real time when habits are toggled', () => {
+    render(React.createElement(ChoiceImpactSimulator, { aqi: 320 }));
+
+    expect(screen.getByText(/37 kg/i)).toBeInTheDocument();
+
+    const metroToggle = screen.getByRole('button', {
+      name: /Toggle Switch daily car\/two-wheeler trip to Metro or Bus/i,
+    });
+    fireEvent.click(metroToggle);
+
+    // Annual CO2 increases significantly after switching 10 km/day commute to Metro
+    expect(screen.getByText(/730 kg/i)).toBeInTheDocument();
+
+    const activateAll = screen.getByRole('button', { name: /Activate All Protections/i });
+    fireEvent.click(activateAll);
+    expect(screen.getByText(/-70%/i)).toBeInTheDocument();
+
+    const resetBtn = screen.getByRole('button', { name: /Reset/i });
+    fireEvent.click(resetBtn);
+    expect(screen.getByText(/37 kg/i)).toBeInTheDocument();
+  });
+});
