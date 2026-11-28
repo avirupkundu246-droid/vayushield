@@ -50,19 +50,25 @@ describe('VayuShield App Integration', () => {
     vi.unstubAllEnvs();
   });
 
-  it('renders semantic landmarks and fetches live AQI on mount without auto-calling Gemini', async () => {
+  it('renders semantic landmarks, inline household customization, and fetches live AQI without auto-calling Gemini', async () => {
     render(<App />);
 
     expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: /Main views/i })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /Primary actions/i })).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('215')).toBeInTheDocument();
+      expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1);
     });
 
     expect(mockFetchLiveAirQuality).toHaveBeenCalledTimes(1);
     expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
+
+    // Toggle inline household customization cleanly
+    const customizeBtn = screen.getByRole('button', { name: /Customize Household/i });
+    fireEvent.click(customizeBtn);
+    expect(screen.getByRole('button', { name: /Elderly \(65\+\)/i })).toBeInTheDocument();
 
     // Switching city preset fetches live AQI but does NOT auto-trigger Gemini
     fireEvent.click(screen.getByRole('button', { name: 'Kolkata' }));
@@ -72,21 +78,27 @@ describe('VayuShield App Integration', () => {
     expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
   });
 
-  it('loads the Sample Severe Smog Scenario in one click and renders all 3 AI cards', async () => {
+  it('loads Sample Severe Smog Scenario and updates Today’s Checklist count live', async () => {
     render(<App />);
-    await waitFor(() => expect(screen.getByText('215')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
 
     const sampleBtn = screen.getByRole('button', { name: /Load Sample Severe Smog Scenario/i });
     fireEvent.click(sampleBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('348')).toBeInTheDocument();
+      expect(screen.getAllByText('348').length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText('Hazardous')).toBeInTheDocument();
-    expect(screen.getByText('Low-Emission Daily Routine')).toBeInTheDocument();
-    expect(screen.getByText('Indoor Air Quality (IAQ) Hacks')).toBeInTheDocument();
-    expect(screen.getByText('Sustainable Alternatives & Impact')).toBeInTheDocument();
+    expect(screen.getByText('Daily Routine')).toBeInTheDocument();
+    expect(screen.getByText('Indoor Air Hacks')).toBeInTheDocument();
+    expect(screen.getByText('Sustainable Swaps')).toBeInTheDocument();
     expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
+
+    // Check off first checklist item and verify pill increments (2 -> 3 of 15 done today)
+    expect(screen.getByText(/2 of 15 done today/i)).toBeInTheDocument();
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]);
+    expect(screen.getByText(/3 of 15 done today/i)).toBeInTheDocument();
   });
 
   it('handles 429 rate-limit cleanly on explicit Generate click with countdown and human-readable banner', async () => {
@@ -98,10 +110,10 @@ describe('VayuShield App Integration', () => {
     );
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText('215')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
 
-    const generateBtns = screen.getAllByRole('button', { name: /Generate Personalized AI Plan/i });
-    fireEvent.click(generateBtns[0]);
+    const generateBtn = screen.getByRole('button', { name: /Generate Personalized AI Plan/i });
+    fireEvent.click(generateBtn);
 
     await waitFor(() => {
       expect(
@@ -109,12 +121,11 @@ describe('VayuShield App Integration', () => {
       ).toBeInTheDocument();
     });
 
-    const retryButtons = screen.getAllByRole('button', { name: /Retry in 45s/i });
-    expect(retryButtons.length).toBeGreaterThanOrEqual(1);
-    retryButtons.forEach((btn) => expect(btn).toBeDisabled());
+    const retryBtn = screen.getByRole('button', { name: /Retry in 45s/i });
+    expect(retryBtn).toBeDisabled();
   });
 
-  it('opens Community Smog Assistant drawer and submits a quick-ask prompt', async () => {
+  it('switches to Impact & Q&A tab, shows simulator, and submits a quick-ask prompt', async () => {
     mockGeneratePersonalizedPlan.mockResolvedValue({
       plan: buildDemoActionPlan(
         SAMPLE_SEVERE_SCENARIO.city,
@@ -122,16 +133,16 @@ describe('VayuShield App Integration', () => {
         SAMPLE_SEVERE_SCENARIO.profile
       ),
       mode: 'demo',
-      modelUsed: 'Adaptive Environmental Rule Engine (Demo Mode)',
+      modelUsed: 'Adaptive Environmental Guide (Built-in)',
     });
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText('215')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
 
-    const drawerToggle = screen.getByRole('button', {
-      name: /Expand Community Smog Assistant/i,
-    });
-    fireEvent.click(drawerToggle);
+    fireEvent.click(screen.getByRole('button', { name: /Impact & Q&A/i }));
+
+    expect(screen.getByText('Choice Impact Simulator')).toBeInTheDocument();
+    expect(screen.getByText('Ask the Air Quality Advisor')).toBeInTheDocument();
 
     const quickAsk = screen.getByRole('button', {
       name: /Is it safe for my 4-year-old to play outside right now\?/i,

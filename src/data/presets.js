@@ -67,17 +67,17 @@ export const HOUSING_TYPES = [
   {
     id: 'high-rise',
     label: 'High-rise Apartment',
-    description: 'Better elevation dispersion, sliding balcony/window gaps',
+    description: 'Higher elevation airflow with sliding balcony and window gaps',
   },
   {
     id: 'ground-floor',
     label: 'Ground-floor / Independent House',
-    description: 'Direct street dust, inversion trapping, multiple entry doors',
+    description: 'Closer to street dust and morning smog pooling near doors',
   },
   {
     id: 'open-ventilation',
     label: 'Open-ventilation Home',
-    description: 'Cross-breeze louvers/grilles requiring targeted room sealing',
+    description: 'Open grilles or louvers needing one sealed clean-air room',
   },
 ];
 
@@ -98,17 +98,17 @@ export const BUDGET_TIERS = [
   {
     id: 'zero-cost',
     label: 'Zero-Cost / DIY',
-    hint: 'Behavioral shifts, wet mopping, towel door seals, timing',
+    hint: 'Daily timing shifts, wet mopping, and towel door seals',
   },
   {
     id: 'budget-friendly',
     label: 'Budget-Friendly',
-    hint: 'Corsi-Rosenthal box fan filter, weatherstripping, N95 masks',
+    hint: 'DIY box-fan filter, foam weatherstripping, and N95 masks',
   },
   {
     id: 'full-upgrade',
     label: 'Full Upgrade',
-    hint: 'True HEPA H13 purifiers, PM2.5 monitor, induction swap',
+    hint: 'True HEPA H13 purifiers, PM2.5 monitor, and induction cooking',
   },
 ];
 
@@ -121,7 +121,7 @@ export const DEFAULT_PROFILE = {
 };
 
 export const SAMPLE_SEVERE_SCENARIO = {
-  city: PRESET_CITIES[0], // New Delhi
+  city: PRESET_CITIES[0],
   profile: {
     family: ['infants', 'elderly', 'asthma', 'commuters'],
     housing: 'ground-floor',
@@ -137,9 +137,8 @@ export const SAMPLE_SEVERE_SCENARIO = {
     co: 1890,
     o3: 32,
     timestamp: new Date().toISOString(),
-    source: 'Sample Severe Winter Inversion Scenario',
+    source: 'Sample Severe Winter Smog Scenario',
     hourly: Array.from({ length: 24 }, (_, hour) => {
-      // Classic winter diurnal smog curve: severe early morning & late night, brief dip 1-4 PM
       const diurnal =
         hour >= 12 && hour <= 16
           ? 0.58 + Math.abs(hour - 14) * 0.05
@@ -163,72 +162,62 @@ export function getAqiSeverity(aqi) {
     return {
       label: 'Good',
       level: 'good',
-      badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-      ringClass: 'ring-emerald-500/30',
-      textClass: 'text-emerald-400',
-      barClass: 'bg-emerald-500',
-      glowClass: 'shadow-emerald-500/10',
-      advice: 'Air is clean. Safe for normal outdoor exercise and cross-ventilation.',
+      badgeClass: 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]',
+      textClass: 'text-[#065F46]',
+      barClass: 'bg-[#059669]',
+      advice: 'Air is clean and healthy. Good conditions for outdoor play and opening windows.',
     };
   }
   if (val <= 100) {
     return {
       label: 'Moderate',
       level: 'moderate',
-      badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-      ringClass: 'ring-amber-500/30',
-      textClass: 'text-amber-400',
-      barClass: 'bg-amber-500',
-      glowClass: 'shadow-amber-500/10',
-      advice: 'Sensitive groups (asthma, infants, elderly) should limit intense morning exertion.',
+      badgeClass: 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]',
+      textClass: 'text-[#92400E]',
+      barClass: 'bg-[#D97706]',
+      advice: 'Air quality is acceptable, though sensitive groups should avoid heavy morning exertion.',
     };
   }
   if (val <= 200) {
     return {
       label: 'Poor',
       level: 'poor',
-      badgeClass: 'bg-orange-500/15 text-orange-300 border-orange-500/40',
-      ringClass: 'ring-orange-500/30',
-      textClass: 'text-orange-400',
-      barClass: 'bg-orange-500',
-      glowClass: 'shadow-orange-500/10',
-      advice: 'Unhealthy air. Wear N95 masks outdoors and restrict ventilation to midday dips.',
+      badgeClass: 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA]',
+      textClass: 'text-[#9A3412]',
+      barClass: 'bg-[#EA580C]',
+      advice: 'Unhealthy air outdoors. Wear a fitted N95 mask on commutes and keep windows shut early and late.',
     };
   }
   if (val <= 300) {
     return {
       label: 'Severe',
       level: 'severe',
-      badgeClass: 'bg-red-500/15 text-red-300 border-red-500/40',
-      ringClass: 'ring-red-500/30',
-      textClass: 'text-red-400',
-      barClass: 'bg-red-500',
-      glowClass: 'shadow-red-500/15',
-      advice: 'High respiratory hazard. Keep windows sealed, run filtration, avoid outdoor workouts.',
+      badgeClass: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]',
+      textClass: 'text-[#991B1B]',
+      barClass: 'bg-[#DC2626]',
+      advice: 'High health risk. Keep doors sealed, run indoor air filtration, and move exercise indoors.',
     };
   }
   return {
     label: 'Hazardous',
     level: 'hazardous',
-    badgeClass: 'bg-rose-600/20 text-rose-200 border-rose-500/60',
-    ringClass: 'ring-rose-500/40',
-    textClass: 'text-rose-400',
-    barClass: 'bg-rose-600',
-    glowClass: 'shadow-rose-600/20',
-    advice: 'Emergency smog conditions. Create a sealed clean-air room and eliminate all indoor smoke.',
+    badgeClass: 'bg-[#FEF2F2] text-[#991B1B] border-[#FCA5A5]',
+    textClass: 'text-[#991B1B]',
+    barClass: 'bg-[#B91C1C]',
+    advice: 'Emergency smog levels. Stay inside a sealed clean-air room and eliminate indoor smoke sources.',
   };
 }
 
 export const SIMULATOR_ACTIONS = [
   {
     id: 'metro-commute',
-    title: 'Switch daily car/two-wheeler trip to Metro or Bus',
-    category: 'Clean Mobility',
-    description: 'Eliminates tailpipe exhaust exposure in traffic canyons and lowers urban NO2.',
-    pm25ReductionBase: 14,
+    title: 'Take the Metro or bus instead of driving',
+    category: 'Clean Transit',
+    description: 'Cuts traffic-corridor soot inhalation and lowers daily tailpipe emissions.',
+    pm25ReductionBase: 16,
     co2SavedPerDayKg: 1.9,
     hasSlider: true,
-    sliderLabel: 'Daily commute distance shifted',
+    sliderLabel: 'Daily distance shifted',
     sliderMin: 2,
     sliderMax: 30,
     sliderStep: 2,
@@ -237,13 +226,13 @@ export const SIMULATOR_ACTIONS = [
   },
   {
     id: 'clean-air-room',
-    title: 'Seal bedroom doors/windows + run DIY Corsi-Rosenthal or HEPA filter',
-    category: 'Indoor Shield',
-    description: 'Turns sleeping quarters into a positive-pressure clean-air recovery zone for 8+ hours.',
-    pm25ReductionBase: 32,
+    title: 'Seal bedroom & run a DIY or HEPA air filter',
+    category: 'Clean Air Room',
+    description: 'Creates a filtered sleeping zone that cuts overnight fine-particle breathing.',
+    pm25ReductionBase: 34,
     co2SavedPerDayKg: 0.1,
     hasSlider: true,
-    sliderLabel: 'Daily purifier runtime',
+    sliderLabel: 'Daily filter runtime',
     sliderMin: 4,
     sliderMax: 24,
     sliderStep: 2,
@@ -252,47 +241,20 @@ export const SIMULATOR_ACTIONS = [
   },
   {
     id: 'shift-walk-time',
-    title: 'Shift outdoor walk/errands from 7 AM inversion peak to 1–3 PM',
+    title: 'Move outdoor walks from 7 AM to 1–3 PM',
     category: 'Smart Timing',
-    description: 'Avoids morning thermal inversion trapping when ground-level PM2.5 is 1.5x–2x higher.',
-    pm25ReductionBase: 16,
-    co2SavedPerDayKg: 0,
-    hasSlider: false,
-  },
-  {
-    id: 'wet-mopping',
-    title: 'Replace dry sweeping with damp mopping + entryway shoe mat',
-    category: 'Zero-Cost IAQ',
-    description: 'Prevents settled coarse PM10 & heavy-metal dust from resuspending into toddler breathing height.',
-    pm25ReductionBase: 9,
-    co2SavedPerDayKg: 0,
-    hasSlider: false,
-  },
-  {
-    id: 'cooking-exhaust',
-    title: 'Use high-suction exhaust / switch heavy simmering to induction',
-    category: 'Clean Cooking',
-    description: 'Cuts indoor ultrafine particles and NO2 spikes during winter closed-window cooking.',
-    pm25ReductionBase: 12,
-    co2SavedPerDayKg: 0.75,
-    hasSlider: false,
-  },
-  {
-    id: 'n95-commute',
-    title: 'Fit-checked N95 / KN95 mask for all outdoor commutes',
-    category: 'Personal Barrier',
-    description: 'Filters ≥95% of 0.3µm–2.5µm airborne soot when stepping outside.',
+    description: 'Avoids early-morning smog trapping near street level.',
     pm25ReductionBase: 18,
     co2SavedPerDayKg: 0,
     hasSlider: false,
   },
   {
-    id: 'stop-burning',
-    title: 'Report & prevent open leaf/waste burning in RWA / community',
-    category: 'Community Action',
-    description: 'Eliminates acute local dioxin, PAH, and PM2.5 plumes affecting the entire block.',
-    pm25ReductionBase: 8,
-    co2SavedPerDayKg: 1.4,
+    id: 'cooking-exhaust',
+    title: 'Use kitchen exhaust or induction while cooking',
+    category: 'Clean Kitchen',
+    description: 'Prevents fine smoke and nitrogen dioxide spikes inside closed winter rooms.',
+    pm25ReductionBase: 14,
+    co2SavedPerDayKg: 0.75,
     hasSlider: false,
   },
 ];
@@ -300,6 +262,6 @@ export const SIMULATOR_ACTIONS = [
 export const QUICK_ASK_PROMPTS = [
   'Is it safe for my 4-year-old to play outside right now?',
   'How do I seal sliding windows on a ₹500 budget?',
-  'When is the safest 30-minute window to air out our kitchen today?',
-  'How do I build a DIY Corsi-Rosenthal air purifier at home?',
+  'When is the safest 20-minute window to air out our kitchen today?',
+  'How do I build a DIY box-fan air filter at home?',
 ];

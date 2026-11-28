@@ -1,16 +1,15 @@
-# VayuShield — AI Urban Air Quality & Winter Smog Assistant
+# VayuShield — Everyday Urban Air Quality & Winter Smog Guide
 
-VayuShield helps families and communities navigate severe urban air pollution and winter smog episodes by combining **live hyper-local Open-Meteo AQI telemetry**, **household vulnerability profiling**, **structured Gemini AI action plans**, an interactive **Choice Impact Simulator**, and a context-aware **Community Smog Assistant**.
+VayuShield helps families and communities navigate severe urban air pollution and winter smog episodes with **live Open-Meteo AQI telemetry**, **household-tailored daily checklists**, **budget-matched indoor air hacks**, an interactive **Choice Impact Simulator**, and an **Air Quality Advisor Q&A**.
 
 ---
 
 ## Problem Statement Alignment
 
-Winter thermal inversions and urban emissions create dangerous PM2.5/PM10 spikes that disproportionately impact infants, seniors, asthmatics, and daily commuters. VayuShield bridges raw AQI numbers and practical daily decisions:
-- **Hyper-local live monitoring:** Real-time US AQI, PM2.5, PM10, NO₂, O₃, and a 24-hour diurnal smog curve via Open-Meteo APIs (zero API key required).
-- **Household-specific risk mitigation:** Adjusts guidance for family vulnerabilities, housing ventilation/sealing type, commute mode, cooking fuel, and budget tier (`Zero-Cost / DIY`, `Budget-Friendly`, `Full Upgrade`).
-- **Actionable routines & quantified swaps:** Delivers time-blocked safe windows, step-by-step IAQ hacks (such as Corsi-Rosenthal DIY box fan purifiers and sliding-window sealing), and quantified PM2.5 + CO₂ impacts.
-- **Interactive behavior modeling:** Lets families test commute and indoor-shield changes in real time with the **Choice Impact Simulator**.
+1. **Location & Lifestyle Personalization:** Live city search and presets via Open-Meteo Geocoding + Air Quality APIs paired with inline household profiling (family needs, home type, commute mode, cooking fuel, and budget tier).
+2. **Low-Emission Daily Routines:** Time-blocked exposure guidance showing when to stay indoors, wear a mask, or ventilate during safer afternoon air dips.
+3. **Indoor Air Hacks:** Step-by-step home interventions matched to budget (`Zero-Cost / DIY`, `Budget-Friendly`, `Full Upgrade`), including DIY box-fan filtration, sliding-window sealing, and low-fume cooking habits.
+4. **Quantified Sustainable Alternatives & Impact Modeling:** Real-world swaps paired with estimated PM2.5 inhalation cuts and CO₂ savings, plus an interactive **Choice Impact Simulator**.
 
 ---
 
@@ -18,22 +17,24 @@ Winter thermal inversions and urban emissions create dangerous PM2.5/PM10 spikes
 
 ```
 src/
-├── App.jsx                          # Top-level state, live AQI AbortController lifecycle, rate-limit cooldown
+├── App.jsx                          # Clean 2-tab editorial shell (Today's Plan | Impact & Q&A)
+├── hooks/
+│   ├── useAirQuality.js             # Live Open-Meteo fetch lifecycle with AbortController cleanup
+│   └── useActionPlan.js             # Action plan state, daily localStorage checklist, 429 cooldown timer
 ├── components/
-│   ├── HouseholdProfiler.jsx        # City search/presets, vulnerability & household context selectors
-│   ├── AqiOverviewBanner.jsx        # Live AQI/PM2.5/PM10 telemetry & 24h diurnal smog bar chart
-│   ├── ActionPlanCards.jsx          # 3 structured AI cards + adaptive fallback + rate-limit banner
-│   ├── ChoiceImpactSimulator.jsx    # Interactive checklist/sliders with memoized impact modeling
-│   ├── SmogAssistantChat.jsx        # Docked context-aware Q&A drawer with quick-ask prompts
-│   └── ApiKeyModal.jsx              # Optional client-side Gemini API key configuration modal
+│   ├── CityAndHouseholdBar.jsx      # City search/presets + inline "Customize Household" filter panel
+│   ├── AqiOverviewBanner.jsx        # Live US AQI / PM2.5 / PM10 card + Hourly Air Quality Forecast
+│   ├── ActionPlanCards.jsx          # Today's Checklist (Daily Routine, Indoor Air Hacks, Sustainable Swaps)
+│   ├── ChoiceImpactSimulator.jsx    # 4 interactive clean-air habit toggles, sliders & live impact bars
+│   ├── SmogAssistantChat.jsx        # Ask the Air Quality Advisor Q&A panel
+│   └── ApiKeyModal.jsx              # Optional browser-local Gemini API key configuration modal
 ├── services/
 │   ├── airQuality.js                # Open-Meteo Geocoding & Air Quality API client (AbortController + timeout)
-│   └── geminiService.js             # @google/genai (gemini-4-hydrogen) JSON-schema service + 429 parser + Demo Engine
+│   └── geminiService.js             # @google/genai (gemini-4-hydrogen) JSON-schema service + 429 parser + Built-in Guide
 ├── utils/
 │   ├── sanitize.js                  # HTML/script stripping & length bounds for user inputs
-│   └── simulatorMath.js             # Pure compound PM2.5, CO₂, and Lung Score calculations
-├── data/
-│   └── presets.js                   # High-smog city presets, household options, AQI severity scale, sample scenario
+│   ├── simulatorMath.js             # Pure compound PM2.5, CO₂, and Lung Health Score calculations
+│   └── trackerUtils.js              # Today's Checklist completion counter & time-aware next action
 └── __tests__/                       # Vitest + React Testing Library unit & integration tests
 ```
 
@@ -41,55 +42,38 @@ src/
 
 ## Security Practices
 
-- **No hardcoded secrets:** API keys are read from `VITE_GEMINI_API_KEY` or optionally supplied by the user in the browser modal (`localStorage`). `.env`, `.env.local`, and `.env.*.local` are excluded in `.gitignore`.
-- **Input sanitization:** City search queries and assistant chat prompts are sanitized via `sanitizeUserText()` (`src/utils/sanitize.js`) to strip `<script>` blocks, HTML tags, and control characters and enforce strict max character lengths (`100` chars for search, `500` chars for chat).
-- **Rate-limit resilience:** Gemini calls are never auto-triggered on checkbox or city switches; they run only on explicit user action, and `429 RESOURCE_EXHAUSTED` responses trigger a clean human-readable notice plus an enforced retry countdown.
+- **Content Security Policy (CSP):** `index.html` includes a `<meta http-equiv="Content-Security-Policy">` restricting `connect-src` exclusively to `'self' https://geocoding-api.open-meteo.com https://air-quality-api.open-meteo.com https://generativelanguage.googleapis.com`.
+- **No hardcoded secrets:** API keys are read from `VITE_GEMINI_API_KEY` or optionally stored in browser `localStorage` via the modal. `.env`, `.env.local`, and `.env.*.local` are excluded in `.gitignore`.
+- **Input sanitization:** City search queries and advisor chat prompts pass through `sanitizeUserText()` (`src/utils/sanitize.js`) to strip `<script>` blocks, HTML tags, and control characters, enforcing strict max lengths.
+- **Rate-limit resilience:** Gemini requests run only on explicit user action (never auto-fired on city or checkbox changes), and `429 RESOURCE_EXHAUSTED` responses display a clean message with an enforced retry countdown.
 - See [SECURITY.md](./SECURITY.md) for full details.
 
 ---
 
-## Accessibility Features (WCAG AA)
+## Accessibility Features (WCAG AA/AAA)
 
-- **Semantic landmarks:** Uses `<header>`, `<nav>`, `<main id="main-content">`, `<aside>`, `<section>`, and `<article>` regions plus a keyboard skip link (`Skip to main dashboard`).
-- **Screen-reader announcements:** `aria-live="polite"` on the live AQI banner, AI Action Plan region, simulator telemetry, and chat log; `role="status"` on loading and error notices; `role="dialog"` + `aria-modal="true"` on the API key modal.
-- **Full keyboard & control labeling:** Explicit `aria-label` and `aria-pressed` states on toggles, sliders, search inputs, and icon-only buttons, paired with high-contrast `:focus-visible` outlines.
+- **High-contrast daylight palette:** Warm Alabaster (`#FAF9F6`) background, Pure White (`#FFFFFF`) cards, Deep Charcoal (`#18181B`) primary text, Warm Slate (`#52525B`) secondary text, and Deep Forest Sage (`#1E5631`) accents (>7:1 AAA contrast on primary text).
+- **Semantic HTML & ARIA:** `<header>`, `<nav>`, `<main>`, `<section>`, and `<article>` landmarks, `aria-live="polite"` status regions, `role="checkbox"` on checklist items, `role="dialog"` on modals, and visible `:focus-visible` rings.
 
 ---
 
-## Local Setup
+## Local Setup & Testing
 
-### Prerequisites
-- Node.js 18+ and npm
-
-### 1. Install dependencies
 ```bash
+# 1. Install dependencies
 npm install
-```
 
-### 2. Configure Gemini API Key (Optional)
-```bash
+# 2. (Optional) Configure Gemini API key
 cp .env.example .env
-```
-Add your Google AI Studio key in `.env`:
-```env
-VITE_GEMINI_API_KEY=your_gemini_api_key_here
-```
-*(If omitted, VayuShield runs in Demo Mode and allows entering a key anytime via **Demo Mode (Add Key)** in the header.)*
 
-### 3. Run the development server
-```bash
+# 3. Start development server
 npm run dev
-```
 
-### 4. How to Run Tests, Lint & Build
-```bash
-# Run full unit & component test suite (Vitest + React Testing Library)
+# 4. Run full Vitest suite
 npm test
 
-# Run linter (oxlint)
+# 5. Run linter & production build
 npm run lint
-
-# Build production bundle
 npm run build
 ```
 
@@ -97,17 +81,5 @@ npm run build
 
 ## Deployment
 
-### Option A: Vercel
-1. Push this repository to GitHub/GitLab/Bitbucket and import it in [Vercel](https://vercel.com/new).
-2. Framework Preset: **Vite** (`npm run build`, output directory `dist`).
-3. *(Optional)* Add `VITE_GEMINI_API_KEY` under **Project Settings → Environment Variables**.
-4. Deploy (or run `npx vercel --prod`).
-
-### Option B: Firebase Hosting
-```bash
-npm install -g firebase-tools
-firebase login
-firebase init hosting   # Public directory: dist | SPA rewrite: Yes
-npm run build
-firebase deploy --only hosting
-```
+- **Vercel:** Import the repository in Vercel with Vite preset (`npm run build`, output `dist`), or run `npx vercel --prod`.
+- **Firebase Hosting:** Run `firebase init hosting` (`dist` public directory, SPA rewrite enabled), `npm run build`, and `firebase deploy --only hosting`.

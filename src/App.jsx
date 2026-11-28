@@ -1,32 +1,37 @@
 import { Flame, KeyRound, Shield } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ActionPlanCards from './components/ActionPlanCards';
 import ApiKeyModal from './components/ApiKeyModal';
 import AqiOverviewBanner from './components/AqiOverviewBanner';
 import ChoiceImpactSimulator from './components/ChoiceImpactSimulator';
-import HouseholdProfiler from './components/HouseholdProfiler';
+import CityAndHouseholdBar from './components/CityAndHouseholdBar';
 import SmogAssistantChat from './components/SmogAssistantChat';
 import {
   DEFAULT_PROFILE,
   PRESET_CITIES,
   SAMPLE_SEVERE_SCENARIO,
+  SIMULATOR_ACTIONS,
 } from './data/presets';
-import { fetchLiveAirQuality } from './services/airQuality';
-import {
-  buildDemoActionPlan,
-  generatePersonalizedPlan,
-  getActiveApiKey,
-} from './services/geminiService';
+import { useActionPlan } from './hooks/useActionPlan';
+import { useAirQuality } from './hooks/useAirQuality';
+import { getActiveApiKey } from './services/geminiService';
+import { computeProtectionTracker } from './utils/trackerUtils';
 
 const STORAGE_KEY = 'vayushield_gemini_api_key';
+const SIMULATOR_STORAGE_KEY = 'vayushield_simulator_state_v1';
+const DEFAULT_SIMULATOR_ENABLED = ['clean-air-room', 'shift-walk-time'];
+
+function buildInitialSliders() {
+  const initial = {};
+  SIMULATOR_ACTIONS.forEach((a) => {
+    if (a.hasSlider) initial[a.id] = a.defaultSliderValue;
+  });
+  return initial;
+}
 
 export default function App() {
-  const [selectedCity, setSelectedCity] = useState(PRESET_CITIES[0]);
+  const [activeTab, setActiveTab] = useState('today');
   const [profile, setProfile] = useState(DEFAULT_PROFILE);
-  const [metrics, setMetrics] = useState(SAMPLE_SEVERE_SCENARIO.fallbackMetrics);
-  const [aqiLoading, setAqiLoading] = useState(true);
-  const [aqiError, setAqiError] = useState('');
-  const [isSampleMode, setIsSampleMode] = useState(false);
 
   const [apiKey, setApiKey] = useState(() => {
     try {
@@ -37,29 +42,73 @@ export default function App() {
   });
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
 
-  const [plan, setPlan] = useState(() =>
-    buildDemoActionPlan(PRESET_CITIES[0], SAMPLE_SEVERE_SCENARIO.fallbackMetrics, DEFAULT_PROFILE)
-  );
-  const [planMeta, setPlanMeta] = useState({
-    mode: 'demo',
-    modelUsed: 'Adaptive Environmental Rule Engine (Demo Mode)',
+  const [enabledSimulatorIds, setEnabledSimulatorIds] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SIMULATOR_STORAGE_KEY);
+      if (!raw) return DEFAULT_SIMULATOR_ENABLED;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.enabledIds) ? parsed.enabledIds : DEFAULT_SIMULATOR_ENABLED;
+    } catch {
+      return DEFAULT_SIMULATOR_ENABLED;
+    }
   });
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [planError, setPlanError] = useState('');
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
-  const [isStaleForGemini, setIsStaleForGemini] = useState(false);
+
+  const [simulatorSliders, setSimulatorSliders] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SIMULATOR_STORAGE_KEY);
+      if (!raw) return buildInitialSliders();
+      const parsed = JSON.parse(raw);
+      return parsed?.sliderValues
+        ? { ...buildInitialSliders(), ...parsed.sliderValues }
+        : buildInitialSliders();
+    } catch {
+      return buildInitialSliders();
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SIMULATOR_STORAGE_KEY,
+        JSON.stringify({ enabledIds: enabledSimulatorIds, sliderValues: simulatorSliders })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [enabledSimulatorIds, simulatorSliders]);
+
+  const {
+    selectedCity,
+    metrics,
+    aqiLoading,
+    aqiError,
+    isSampleMode,
+    loadCityAirQuality,
+    applySampleScenario,
+  } = useAirQuality(PRESET_CITIES[0]);
+
+  const {
+    plan,
+    planMeta,
+    isGenerating,
+    planError,
+    cooldownSeconds,
+    isStaleForGemini,
+    setIsStaleForGemini,
+    completedTaskIds,
+    toggleTask,
+    applyAdaptivePlan,
+    generatePlan,
+    setPlanError,
+  } = useActionPlan({
+    initialCity: PRESET_CITIES[0],
+    initialMetrics: SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
+    initialProfile: DEFAULT_PROFILE,
+    apiKey,
+  });
 
   const envHasKey = Boolean((import.meta.env.VITE_GEMINI_API_KEY || '').trim());
   const hasAnyKey = Boolean(getActiveApiKey(apiKey));
-  const aqiAbortRef = useRef(null);
-
-  useEffect(() => {
-    if (cooldownSeconds <= 0) return;
-    const timer = setInterval(() => {
-      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldownSeconds]);
 
   const handleSaveApiKey = (newKey) => {
     setApiKey(newKey);
@@ -67,103 +116,15 @@ export default function App() {
       if (newKey) localStorage.setItem(STORAGE_KEY, newKey);
       else localStorage.removeItem(STORAGE_KEY);
     } catch {
-      // Ignore storage errors in restricted contexts
+      // Ignore storage errors
     }
   };
 
-  const applyAdaptivePlan = useCallback((cityObj, metricsObj, profileObj, modeLabel = 'Adaptive Environmental Rule Engine (Demo Mode)') => {
-    setPlan(buildDemoActionPlan(cityObj, metricsObj, profileObj));
-    setPlanMeta({ mode: 'demo', modelUsed: modeLabel });
-  }, []);
-
-  const runPlanGeneration = useCallback(
-    async (cityObj, metricsObj, profileObj, overrideKey) => {
-      if (cooldownSeconds > 0) return;
-      setIsGenerating(true);
-      setPlanError('');
-      try {
-        const result = await generatePersonalizedPlan({
-          city: cityObj,
-          metrics: metricsObj,
-          profile: profileObj,
-          apiKey: overrideKey !== undefined ? overrideKey : apiKey,
-        });
-        setPlan(result.plan);
-        setPlanMeta({ mode: result.mode, modelUsed: result.modelUsed });
-        setIsStaleForGemini(false);
-      } catch (err) {
-        setPlanError(err.message || 'Gemini unavailable — showing adaptive plan.');
-        if (err?.isRateLimit) {
-          setCooldownSeconds(err.retryAfterSeconds || 45);
-        }
-        applyAdaptivePlan(cityObj, metricsObj, profileObj, 'Adaptive Environmental Rule Engine (Fallback)');
-      } finally {
-        setIsGenerating(false);
-      }
-    },
-    [apiKey, applyAdaptivePlan, cooldownSeconds]
-  );
-
-  const loadCityAirQuality = useCallback(
-    async (cityObj, currentProfile) => {
-      aqiAbortRef.current?.abort();
-      const controller = new AbortController();
-      aqiAbortRef.current = controller;
-
-      setAqiLoading(true);
-      setAqiError('');
-      setIsSampleMode(false);
-      try {
-        const live = await fetchLiveAirQuality(cityObj.latitude, cityObj.longitude, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setMetrics(live);
-        applyAdaptivePlan(cityObj, live, currentProfile);
-        setIsStaleForGemini(true);
-      } catch (err) {
-        if (err?.name === 'AbortError' || controller.signal.aborted) return;
-        setAqiError(`Live Open-Meteo fetch failed (${err.message}). Showing fallback baseline.`);
-        setMetrics(SAMPLE_SEVERE_SCENARIO.fallbackMetrics);
-        applyAdaptivePlan(cityObj, SAMPLE_SEVERE_SCENARIO.fallbackMetrics, currentProfile);
-        setIsStaleForGemini(true);
-      } finally {
-        if (!controller.signal.aborted) setAqiLoading(false);
-      }
-    },
-    [applyAdaptivePlan]
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    async function init() {
-      try {
-        const live = await fetchLiveAirQuality(PRESET_CITIES[0].latitude, PRESET_CITIES[0].longitude, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setMetrics(live);
-        applyAdaptivePlan(PRESET_CITIES[0], live, DEFAULT_PROFILE);
-        setIsStaleForGemini(Boolean(getActiveApiKey(apiKey)));
-      } catch (err) {
-        if (err?.name === 'AbortError' || controller.signal.aborted) return;
-        setAqiError(`Live Open-Meteo fetch failed (${err.message}). Showing fallback baseline.`);
-      } finally {
-        if (!controller.signal.aborted) setAqiLoading(false);
-      }
-    }
-    init();
-    return () => {
-      controller.abort();
-      aqiAbortRef.current?.abort();
-    };
-    // Run once on initial mount to load live New Delhi AQI without auto-calling Gemini
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleSelectCity = (city) => {
-    setSelectedCity(city);
-    loadCityAirQuality(city, profile);
+  const handleSelectCity = (cityObj) => {
+    loadCityAirQuality(cityObj, (loadedCity, loadedMetrics) => {
+      applyAdaptivePlan(loadedCity, loadedMetrics, profile);
+      setIsStaleForGemini(true);
+    });
   };
 
   const handleChangeProfile = (nextProfile) => {
@@ -175,54 +136,85 @@ export default function App() {
   };
 
   const handleLoadSampleScenario = () => {
-    const { city, profile: sampleProfile, fallbackMetrics } = SAMPLE_SEVERE_SCENARIO;
-    setSelectedCity(city);
-    setProfile(sampleProfile);
-    setMetrics(fallbackMetrics);
-    setAqiLoading(false);
-    setAqiError('');
+    const scenario = applySampleScenario();
+    setProfile(scenario.profile);
     setPlanError('');
-    setIsSampleMode(true);
-    applyAdaptivePlan(city, fallbackMetrics, sampleProfile);
+    applyAdaptivePlan(scenario.city, scenario.fallbackMetrics, scenario.profile);
     setIsStaleForGemini(Boolean(getActiveApiKey(apiKey)));
+    setActiveTab('today');
   };
 
+  const tracker = useMemo(
+    () =>
+      computeProtectionTracker({
+        plan,
+        completedPlanTaskIds: completedTaskIds,
+        enabledSimulatorIds,
+        aqi: metrics?.aqi,
+      }),
+    [plan, completedTaskIds, enabledSimulatorIds, metrics?.aqi]
+  );
+
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-slate-950 pb-24 text-slate-100">
+    <div className="min-h-screen bg-[#FAF9F6] text-[#18181B]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-emerald-500 focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-slate-950"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-[#1E5631] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
       >
-        Skip to main dashboard
+        Skip to main content
       </a>
 
-      {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      {/* Editorial Top Header */}
+      <header className="sticky top-0 z-30 border-b border-[#E4E4E7] bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 shadow-lg shadow-emerald-500/20">
-              <Shield className="h-5 w-5 stroke-[2.5]" aria-hidden="true" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1E5631] text-white">
+              <Shield className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-extrabold tracking-tight text-white">VayuShield</h1>
-                <span className="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 sm:inline-block">
-                  Urban Air & Winter Smog AI
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-300">
-                Hyper-local AQI defense, household routines & impact modeling
-              </p>
+              <h1 className="text-base font-extrabold tracking-tight text-[#18181B] sm:text-lg">
+                VayuShield
+              </h1>
+              <p className="text-[11px] text-[#52525B]">Everyday Air Quality &amp; Smog Guide</p>
             </div>
           </div>
 
+          {/* 2 Primary Views */}
+          <nav aria-label="Main views" className="flex items-center gap-1 rounded-xl border border-[#E4E4E7] bg-[#FAF9F6] p-1">
+            <button
+              type="button"
+              aria-current={activeTab === 'today' ? 'page' : undefined}
+              onClick={() => setActiveTab('today')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'today'
+                  ? 'bg-[#1E5631] text-white'
+                  : 'text-[#52525B] hover:text-[#18181B]'
+              }`}
+            >
+              Today&apos;s Plan
+            </button>
+            <button
+              type="button"
+              aria-current={activeTab === 'impact' ? 'page' : undefined}
+              onClick={() => setActiveTab('impact')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'impact'
+                  ? 'bg-[#1E5631] text-white'
+                  : 'text-[#52525B] hover:text-[#18181B]'
+              }`}
+            >
+              Impact &amp; Q&amp;A
+            </button>
+          </nav>
+
+          {/* Secondary Utility Actions */}
           <nav aria-label="Primary actions" className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleLoadSampleScenario}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B] transition hover:bg-[#FEE2E2]"
             >
-              <Flame className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+              <Flame className="h-3.5 w-3.5" aria-hidden="true" />
               Load Sample Severe Smog Scenario
             </button>
 
@@ -230,46 +222,38 @@ export default function App() {
               type="button"
               onClick={() => setIsKeyModalOpen(true)}
               aria-label="Configure Gemini API Key"
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 hasAnyKey
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                  : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-600 hover:text-white'
+                  ? 'border-[#BBF7D0] bg-[#F0F7F2] text-[#1E5631]'
+                  : 'border-[#E4E4E7] bg-white text-[#52525B] hover:text-[#18181B]'
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              {hasAnyKey ? 'Gemini Key Active' : 'Demo Mode (Add Key)'}
+              {hasAnyKey ? 'Gemini Key Active' : 'Built-in Guide (Add Key)'}
             </button>
           </nav>
         </div>
       </header>
 
-      {/* Main Responsive Layout */}
-      <main id="main-content" className="mx-auto mt-6 max-w-7xl px-4 sm:px-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Sidebar: Hyper-Local & Household Profiler */}
-          <div className="lg:col-span-4 xl:col-span-3">
-            <div className="lg:sticky lg:top-20">
-              <HouseholdProfiler
-                selectedCity={selectedCity}
-                onSelectCity={handleSelectCity}
-                profile={profile}
-                onChangeProfile={handleChangeProfile}
-                onGeneratePlan={() => runPlanGeneration(selectedCity, metrics, profile)}
-                isGenerating={isGenerating}
-                cooldownSeconds={cooldownSeconds}
-              />
-            </div>
-          </div>
+      {/* Main Content */}
+      <main id="main-content" className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+        {activeTab === 'today' && (
+          <>
+            <CityAndHouseholdBar
+              selectedCity={selectedCity}
+              onSelectCity={handleSelectCity}
+              profile={profile}
+              onChangeProfile={handleChangeProfile}
+            />
 
-          {/* Right Workspace: Live AQI + 3 AI Cards + Simulator */}
-          <div className="space-y-6 lg:col-span-8 xl:col-span-9">
             <AqiOverviewBanner
               city={selectedCity}
               metrics={metrics}
               loading={aqiLoading}
               error={aqiError}
-              onRefresh={() => loadCityAirQuality(selectedCity, profile)}
+              onRefresh={() => handleSelectCity(selectedCity)}
               isSampleMode={isSampleMode}
+              family={profile.family}
             />
 
             <ActionPlanCards
@@ -278,26 +262,58 @@ export default function App() {
               planMeta={planMeta}
               error={planError}
               onOpenApiModal={() => setIsKeyModalOpen(true)}
-              onGeneratePlan={() => runPlanGeneration(selectedCity, metrics, profile)}
+              onGeneratePlan={() => generatePlan(selectedCity, metrics, profile)}
               cooldownSeconds={cooldownSeconds}
               hasApiKey={hasAnyKey}
               isStaleForGemini={isStaleForGemini}
+              completedTaskIds={completedTaskIds}
+              onToggleTask={toggleTask}
+              tracker={tracker}
             />
+          </>
+        )}
 
-            <ChoiceImpactSimulator aqi={metrics?.aqi} />
+        {activeTab === 'impact' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <ChoiceImpactSimulator
+                aqi={metrics?.aqi}
+                pm25={metrics?.pm25}
+                completedChecklistRatio={
+                  tracker.totalPlanTasks > 0
+                    ? tracker.completedPlanCount / tracker.totalPlanTasks
+                    : 0
+                }
+                enabledIds={enabledSimulatorIds}
+                sliderValues={simulatorSliders}
+                onToggleAction={(id) =>
+                  setEnabledSimulatorIds((prev) =>
+                    prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+                  )
+                }
+                onSelectAll={() => setEnabledSimulatorIds(SIMULATOR_ACTIONS.map((a) => a.id))}
+                onResetDefaults={() => {
+                  setEnabledSimulatorIds(DEFAULT_SIMULATOR_ENABLED);
+                  setSimulatorSliders(buildInitialSliders());
+                }}
+                onChangeSlider={(id, val) =>
+                  setSimulatorSliders((prev) => ({ ...prev, [id]: val }))
+                }
+              />
+            </div>
+
+            <div className="lg:col-span-6">
+              <SmogAssistantChat
+                city={selectedCity}
+                metrics={metrics}
+                profile={profile}
+                apiKey={apiKey}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </main>
 
-      {/* Floating Drawer / Bottom Tab Chat */}
-      <SmogAssistantChat
-        city={selectedCity}
-        metrics={metrics}
-        profile={profile}
-        apiKey={apiKey}
-      />
-
-      {/* API Key Modal */}
       <ApiKeyModal
         isOpen={isKeyModalOpen}
         onClose={() => setIsKeyModalOpen(false)}

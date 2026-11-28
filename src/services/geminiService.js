@@ -474,7 +474,7 @@ export function buildDemoActionPlan(city, metrics, profile) {
     {
       swapTitle: 'RWA / Neighborhood Zero-Burning Composting Pact',
       category: 'Community Clean Air',
-      pm25Impact: 'Prevents acute 300+ µg/m³ local dioxin & smoke plumes',
+      pm25Impact: 'Prevents acute 300+ µg/m³ PM2.5 & local smoke plumes',
       co2Impact: 'Prevents ~1.4 kg CO2e/day of open-burning emissions per block',
       actionDetail:
         'Coordinate with building security and neighbors to compost dry winter leaves instead of burning them at dawn.',
@@ -483,7 +483,7 @@ export function buildDemoActionPlan(city, metrics, profile) {
       swapTitle: 'Reusable Washable Pre-Filters + Fit-Checked N95 Rotation',
       category: 'Low-Waste Protection',
       pm25Impact: 'Blocks ≥95% of airborne PM2.5 during outdoor errands',
-      co2Impact: 'Cuts single-use surgical mask & plastic filter waste by 80%',
+      co2Impact: 'Cuts mask waste by 80% (~0.2 kg CO2/week)',
       actionDetail:
         'Rotate 3–4 N95 respirators in breathable paper bags (reusable up to 40 hours each unless damp or damaged).',
     },

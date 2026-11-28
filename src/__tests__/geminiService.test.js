@@ -52,6 +52,44 @@ describe('Gemini Service & Error Handling', () => {
     expect(parsed.retryAfterSeconds).toBe(45);
   });
 
+  it('personalizes built-in plans across housing, cooking fuel, budget tier, and AQI severity', () => {
+    const zeroCostHighRise = buildDemoActionPlan(
+      PRESET_CITIES[1],
+      { aqi: 42, pm25: 10.5, pm10: 22.0, no2: 14.0 },
+      {
+        family: ['pets'],
+        housing: 'high-rise',
+        commute: 'two-wheeler',
+        cookingFuel: 'solid-fuel',
+        budget: 'zero-cost',
+      }
+    );
+
+    expect(zeroCostHighRise.dailyRoutine[0].status).toBe('caution');
+    expect(zeroCostHighRise.iaqHacks[0].title).toContain('Sliding Balcony');
+    expect(zeroCostHighRise.iaqHacks[1].estimatedCost).toBe('₹0');
+    expect(zeroCostHighRise.iaqHacks[2].title).toContain('Smokeless Cooking');
+
+    const fullUpgradeSevere = buildDemoActionPlan(
+      PRESET_CITIES[0],
+      { aqi: 348, pm25: 214.6, pm10: 318.2, no2: 68.4 },
+      {
+        family: ['infants', 'asthma'],
+        housing: 'ground-floor',
+        commute: 'car',
+        cookingFuel: 'lpg-png',
+        budget: 'full-upgrade',
+      }
+    );
+
+    expect(fullUpgradeSevere.dailyRoutine[0].status).toBe('avoid');
+    expect(fullUpgradeSevere.iaqHacks[1].title).toContain('True HEPA H13');
+    fullUpgradeSevere.sustainableAlternatives.forEach((alt) => {
+      expect(alt.pm25Impact).toMatch(/PM2\.5|%/i);
+      expect(alt.co2Impact).toMatch(/CO2/i);
+    });
+  });
+
   it('returns adaptive Demo Mode plan when no API key is provided', async () => {
     const res = await generatePersonalizedPlan({
       city: PRESET_CITIES[0],

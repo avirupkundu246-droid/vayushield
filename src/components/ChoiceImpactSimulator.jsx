@@ -1,30 +1,72 @@
-import { Check, Gauge, Leaf, RotateCcw, ShieldCheck, Sliders, Wind } from 'lucide-react';
+import { Check, Gauge, Leaf, RotateCcw, Sliders, Wind } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { SIMULATOR_ACTIONS } from '../data/presets';
 import { calculateSimulatorMetrics } from '../utils/simulatorMath';
+import ExposureProjectionChart from './charts/ExposureProjectionChart';
 
-export default function ChoiceImpactSimulator({ aqi }) {
-  const [enabledIds, setEnabledIds] = useState(['clean-air-room', 'shift-walk-time', 'wet-mopping']);
-  const [sliderValues, setSliderValues] = useState(() => {
-    const initial = {};
-    SIMULATOR_ACTIONS.forEach((a) => {
-      if (a.hasSlider) initial[a.id] = a.defaultSliderValue;
-    });
-    return initial;
+const DEFAULT_ENABLED = ['clean-air-room', 'shift-walk-time'];
+
+function buildInitialSliders() {
+  const initial = {};
+  SIMULATOR_ACTIONS.forEach((a) => {
+    if (a.hasSlider) initial[a.id] = a.defaultSliderValue;
   });
+  return initial;
+}
+
+export default function ChoiceImpactSimulator({
+  aqi,
+  pm25,
+  completedChecklistRatio = 0,
+  enabledIds: controlledEnabledIds,
+  sliderValues: controlledSliderValues,
+  onToggleAction,
+  onSelectAll,
+  onResetDefaults,
+  onChangeSlider,
+}) {
+  const [internalEnabledIds, setInternalEnabledIds] = useState(DEFAULT_ENABLED);
+  const [internalSliderValues, setInternalSliderValues] = useState(buildInitialSliders);
+
+  const enabledIds = controlledEnabledIds ?? internalEnabledIds;
+  const sliderValues = controlledSliderValues ?? internalSliderValues;
 
   const toggleAction = (id) => {
-    setEnabledIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    if (onToggleAction) {
+      onToggleAction(id);
+      return;
+    }
+    setInternalEnabledIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
-  const selectAll = () => setEnabledIds(SIMULATOR_ACTIONS.map((a) => a.id));
+  const selectAll = () => {
+    if (onSelectAll) {
+      onSelectAll();
+      return;
+    }
+    setInternalEnabledIds(SIMULATOR_ACTIONS.map((a) => a.id));
+  };
+
   const resetDefaults = () => {
-    setEnabledIds(['clean-air-room', 'shift-walk-time', 'wet-mopping']);
-    const initial = {};
-    SIMULATOR_ACTIONS.forEach((a) => {
-      if (a.hasSlider) initial[a.id] = a.defaultSliderValue;
-    });
-    setSliderValues(initial);
+    if (onResetDefaults) {
+      onResetDefaults();
+      return;
+    }
+    setInternalEnabledIds(DEFAULT_ENABLED);
+    setInternalSliderValues(buildInitialSliders());
+  };
+
+  const updateSlider = (id, value) => {
+    if (onChangeSlider) {
+      onChangeSlider(id, value);
+      return;
+    }
+    setInternalSliderValues((prev) => ({
+      ...prev,
+      [id]: value,
+    }));
   };
 
   const metrics = useMemo(
@@ -34,27 +76,27 @@ export default function ChoiceImpactSimulator({ aqi }) {
 
   const scoreTier =
     metrics.lungScore >= 75
-      ? { label: 'Strong Shield', color: 'text-emerald-400', bar: 'bg-emerald-500' }
+      ? { label: 'Strong Protection', color: 'text-[#065F46]', bar: 'bg-[#1E5631]' }
       : metrics.lungScore >= 52
-        ? { label: 'Moderate Defense', color: 'text-amber-400', bar: 'bg-amber-500' }
-        : { label: 'High Exposure Risk', color: 'text-rose-400', bar: 'bg-rose-500' };
+        ? { label: 'Moderate Protection', color: 'text-[#92400E]', bar: 'bg-[#D97706]' }
+        : { label: 'High Exposure Risk', color: 'text-[#991B1B]', bar: 'bg-[#DC2626]' };
 
   return (
     <section
       aria-labelledby="simulator-heading"
-      className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-xl"
+      className="rounded-2xl border border-[#E4E4E7] bg-white p-5 shadow-xs"
     >
-      <div className="flex flex-col justify-between gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-3 border-b border-[#F4F4F5] pb-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0F7F2] text-[#1E5631]">
             <Sliders className="h-4.5 w-4.5" aria-hidden="true" />
           </div>
           <div>
-            <h3 id="simulator-heading" className="text-base font-bold text-white">
+            <h2 id="simulator-heading" className="text-base font-bold text-[#18181B]">
               Choice Impact Simulator
-            </h3>
-            <p className="text-xs text-slate-400">
-              Toggle habits & adjust sliders to model real-time PM2.5 protection and CO₂ savings
+            </h2>
+            <p className="text-xs text-[#52525B]">
+              See how everyday habits reduce fine-particle exposure and emissions
             </p>
           </div>
         </div>
@@ -63,210 +105,163 @@ export default function ChoiceImpactSimulator({ aqi }) {
           <button
             type="button"
             onClick={selectAll}
-            className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+            className="rounded-lg border border-[#BBF7D0] bg-[#F0F7F2] px-3 py-1.5 text-xs font-semibold text-[#1E5631] transition hover:bg-[#DCFCE7]"
           >
             Activate All Protections
           </button>
           <button
             type="button"
             onClick={resetDefaults}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E4E4E7] bg-[#FAF9F6] px-2.5 py-1.5 text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
           >
-            <RotateCcw className="h-3 w-3" />
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />
             Reset
           </button>
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Interactive Checklist & Sliders */}
-        <div className="space-y-2.5 lg:col-span-7">
-          {SIMULATOR_ACTIONS.map((action) => {
-            const active = enabledIds.includes(action.id);
-            const sliderVal = sliderValues[action.id] ?? action.defaultSliderValue;
+      {/* 4 Clean Toggles */}
+      <div className="mt-4 space-y-2.5">
+        {SIMULATOR_ACTIONS.map((action) => {
+          const active = enabledIds.includes(action.id);
+          const sliderVal = sliderValues[action.id] ?? action.defaultSliderValue;
 
-            return (
-              <div
-                key={action.id}
-                className={`rounded-xl border p-3.5 transition ${
-                  active
-                    ? 'border-emerald-500/45 bg-emerald-500/5'
-                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() => toggleAction(action.id)}
-                    aria-pressed={active}
-                    aria-label={`Toggle ${action.title}`}
-                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                      active
-                        ? 'border-emerald-400 bg-emerald-500 text-slate-950'
-                        : 'border-slate-600 bg-slate-900 text-transparent hover:border-slate-400'
-                    }`}
-                  >
-                    <Check className="h-3.5 w-3.5 stroke-[3]" aria-hidden="true" />
-                  </button>
+          return (
+            <div
+              key={action.id}
+              className={`rounded-xl border p-3.5 transition ${
+                active
+                  ? 'border-[#1E5631]/40 bg-[#F0F7F2]'
+                  : 'border-[#E4E4E7] bg-[#FAF9F6] hover:border-[#D4D4D8]'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <button
+                  type="button"
+                  onClick={() => toggleAction(action.id)}
+                  aria-pressed={active}
+                  aria-label={`Toggle ${action.title}`}
+                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                    active
+                      ? 'border-[#1E5631] bg-[#1E5631] text-white'
+                      : 'border-[#D4D4D8] bg-white text-transparent hover:border-[#1E5631]'
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5 stroke-[3]" aria-hidden="true" />
+                </button>
 
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleAction(action.id)}
-                        className="text-left text-xs font-semibold text-white"
-                      >
-                        {action.title}
-                      </button>
-                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                        {action.category}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
-                      {action.description}
-                    </p>
-
-                    {action.hasSlider && active && (
-                      <div className="mt-3 rounded-lg border border-slate-800/90 bg-slate-950/80 px-3 py-2">
-                        <div className="mb-1 flex items-center justify-between text-[11px]">
-                          <label htmlFor={`slider-${action.id}`} className="text-slate-300">
-                            {action.sliderLabel}
-                          </label>
-                          <span className="font-mono font-semibold text-emerald-300">
-                            {sliderVal} {action.sliderUnit}
-                          </span>
-                        </div>
-                        <input
-                          id={`slider-${action.id}`}
-                          type="range"
-                          min={action.sliderMin}
-                          max={action.sliderMax}
-                          step={action.sliderStep}
-                          value={sliderVal}
-                          aria-label={action.sliderLabel}
-                          onChange={(e) =>
-                            setSliderValues((prev) => ({
-                              ...prev,
-                              [action.id]: Number(e.target.value),
-                            }))
-                          }
-                          className="h-1.5 w-full cursor-pointer accent-emerald-400"
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Live Telemetry & Progress Charts */}
-        <div
-          aria-live="polite"
-          className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-950/80 p-5 lg:col-span-5"
-        >
-          <div className="space-y-5">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                  <Wind className="h-4 w-4 text-sky-400" />
-                  Daily PM2.5 Exposure Reduction
-                </span>
-                <span className="font-mono text-2xl font-extrabold text-sky-400">
-                  -{metrics.pm25ReductionPct}%
-                </span>
-              </div>
-              <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-500"
-                  style={{ width: `${metrics.pm25ReductionPct}%` }}
-                />
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                Compound protective reduction across indoor breathing & transit windows.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                  <Leaf className="h-4 w-4 text-emerald-400" />
-                  Annual CO₂ Saved
-                </span>
-                <span className="font-mono text-2xl font-extrabold text-emerald-400">
-                  {metrics.annualCo2SavedKg.toLocaleString()} kg
-                </span>
-              </div>
-              <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-500"
-                  style={{ width: `${Math.min(100, Math.round((metrics.annualCo2SavedKg / 2000) * 100))}%` }}
-                />
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                Equivalent to planting ~{Math.max(1, Math.round(metrics.annualCo2SavedKg / 21))} mature urban trees/year.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                  <Gauge className="h-4 w-4 text-amber-400" />
-                  Lung Health Protection Score
-                </span>
-                <div className="text-right">
-                  <span className={`font-mono text-2xl font-extrabold ${scoreTier.color}`}>
-                    {metrics.lungScore}
-                  </span>
-                  <span className="text-xs text-slate-500">/100</span>
-                </div>
-              </div>
-              <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${scoreTier.bar}`}
-                  style={{ width: `${metrics.lungScore}%` }}
-                />
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px]">
-                <span className={`font-semibold ${scoreTier.color}`}>{scoreTier.label}</span>
-                <span className="text-slate-400">Calibrated to AQI {aqi ?? '—'}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Active Contribution Breakdown */}
-          <div className="border-t border-slate-800 pt-4">
-            <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              Active Shield Contributions ({enabledIds.length}/{SIMULATOR_ACTIONS.length})
-            </p>
-            <div className="space-y-2">
-              {metrics.breakdown
-                .filter((item) => item.active)
-                .map((item) => (
-                  <div key={item.id} className="flex items-center gap-2 text-[11px]">
-                    <span className="w-24 shrink-0 truncate text-slate-400">{item.category}</span>
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
-                      <div
-                        className="h-full rounded-full bg-emerald-400/80"
-                        style={{ width: `${Math.min(100, item.effectivePm25 * 2)}%` }}
-                      />
-                    </div>
-                    <span className="w-12 shrink-0 text-right font-mono text-emerald-300">
-                      -{item.effectivePm25}%
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleAction(action.id)}
+                      className="text-left text-xs font-semibold text-[#18181B]"
+                    >
+                      {action.title}
+                    </button>
+                    <span className="rounded-full border border-[#E4E4E7] bg-white px-2 py-0.5 text-[10px] font-medium text-[#52525B]">
+                      {action.category}
                     </span>
                   </div>
-                ))}
-              {enabledIds.length === 0 && (
-                <p className="text-xs text-slate-500">
-                  Select at least one protection habit on the left to model impact.
-                </p>
-              )}
+                  <p className="mt-1 text-xs leading-relaxed text-[#52525B]">
+                    {action.description}
+                  </p>
+
+                  {action.hasSlider && active && (
+                    <div className="mt-3 rounded-lg border border-[#E4E4E7] bg-white px-3 py-2">
+                      <div className="mb-1 flex items-center justify-between text-[11px]">
+                        <label htmlFor={`slider-${action.id}`} className="font-medium text-[#52525B]">
+                          {action.sliderLabel}
+                        </label>
+                        <span className="font-mono font-semibold text-[#1E5631]">
+                          {sliderVal} {action.sliderUnit}
+                        </span>
+                      </div>
+                      <input
+                        id={`slider-${action.id}`}
+                        type="range"
+                        min={action.sliderMin}
+                        max={action.sliderMax}
+                        step={action.sliderStep}
+                        value={sliderVal}
+                        aria-label={action.sliderLabel}
+                        onChange={(e) => updateSlider(action.id, Number(e.target.value))}
+                        className="h-1.5 w-full cursor-pointer accent-[#1E5631]"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
+          );
+        })}
+      </div>
+
+      {/* Live Impact Metrics */}
+      <div
+        aria-live="polite"
+        className="mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-[#E4E4E7] bg-[#FAF9F6] p-4 sm:grid-cols-3"
+      >
+        <div>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52525B]">
+            <Wind className="h-3.5 w-3.5 text-[#1E5631]" aria-hidden="true" />
+            PM2.5 Cut
+          </div>
+          <p className="mt-1 font-mono text-2xl font-extrabold text-[#18181B]">
+            -{metrics.pm25ReductionPct}%
+          </p>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
+            <div
+              className="h-full rounded-full bg-[#1E5631] transition-all duration-300"
+              style={{ width: `${metrics.pm25ReductionPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52525B]">
+            <Leaf className="h-3.5 w-3.5 text-[#065F46]" aria-hidden="true" />
+            Annual CO₂ Saved
+          </div>
+          <p className="mt-1 font-mono text-2xl font-extrabold text-[#065F46]">
+            {metrics.annualCo2SavedKg.toLocaleString()} kg
+          </p>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
+            <div
+              className="h-full rounded-full bg-[#059669] transition-all duration-300"
+              style={{
+                width: `${Math.min(100, Math.round((metrics.annualCo2SavedKg / 2000) * 100))}%`,
+              }}
+            />
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52525B]">
+            <Gauge className="h-3.5 w-3.5 text-[#18181B]" aria-hidden="true" />
+            Lung Health Score
+          </div>
+          <p className={`mt-1 font-mono text-2xl font-extrabold ${scoreTier.color}`}>
+            {metrics.lungScore}
+            <span className="text-xs font-normal text-[#52525B]">/100</span>
+          </p>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${scoreTier.bar}`}
+              style={{ width: `${metrics.lungScore}%` }}
+            />
           </div>
         </div>
       </div>
+
+      {/* Dynamic Before-vs-After Inhalation & 12-Month Projection SVG Chart */}
+      <ExposureProjectionChart
+        aqi={aqi}
+        pm25={pm25}
+        pm25ReductionPct={metrics.pm25ReductionPct}
+        annualCo2SavedKg={metrics.annualCo2SavedKg}
+        completedChecklistRatio={completedChecklistRatio}
+      />
     </section>
   );
 }
