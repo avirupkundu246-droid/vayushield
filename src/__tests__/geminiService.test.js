@@ -123,7 +123,7 @@ describe('Gemini Service & Error Handling', () => {
     });
 
     expect(res.mode).toBe('live');
-    expect(res.modelUsed).toBe('gemini-4-hydrogen');
+    expect(res.modelUsed).toBe('gemini-3.5-flash-lite');
     expect(res.plan.executiveSummary).toBe(mockPlan.executiveSummary);
     expect(mockInteractionsCreate).toHaveBeenCalledTimes(1);
   });
@@ -149,7 +149,7 @@ describe('Gemini Service & Error Handling', () => {
     expect(mockModelsGenerateContent).not.toHaveBeenCalled();
   });
 
-  it('falls back to gemini-3.5-flash-lite when primary model returns 503 high demand', async () => {
+  it('falls back to gemini-4-hydrogen when primary lite model returns 503 high demand', async () => {
     const mockPlan = buildDemoActionPlan(
       PRESET_CITIES[0],
       SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
@@ -168,10 +168,10 @@ describe('Gemini Service & Error Handling', () => {
     });
 
     expect(mockInteractionsCreate).toHaveBeenCalledTimes(2);
-    expect(mockInteractionsCreate.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
-    expect(mockInteractionsCreate.mock.calls[1][0].model).toBe('gemini-3.5-flash-lite');
+    expect(mockInteractionsCreate.mock.calls[0][0].model).toBe('gemini-3.5-flash-lite');
+    expect(mockInteractionsCreate.mock.calls[1][0].model).toBe('gemini-4-hydrogen');
     expect(res.mode).toBe('live');
-    expect(res.modelUsed).toBe('gemini-3.5-flash-lite');
+    expect(res.modelUsed).toBe('gemini-4-hydrogen');
   });
 
   it('throws clean unavailable error when all fallback models return 503', async () => {

@@ -224,7 +224,6 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsKeyModalOpen(true)}
-              aria-label="Configure Gemini API Key"
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 hasAnyKey
                   ? 'border-[#BBF7D0] bg-[#F0F7F2] text-[#1E5631]'

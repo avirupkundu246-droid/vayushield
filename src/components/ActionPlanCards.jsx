@@ -62,6 +62,8 @@ function ActionPlanCards({
   if (!plan) return null;
 
   const isCompleted = (taskId) => completedTaskIds.includes(taskId);
+  const envHasKey = Boolean(String(import.meta.env.VITE_GEMINI_API_KEY || '').trim());
+  const isKeyActive = hasApiKey || envHasKey;
 
   return (
     <section aria-labelledby="checklist-heading" aria-live="polite" className="space-y-4">
@@ -112,15 +114,17 @@ function ActionPlanCards({
               )}
             </button>
 
-            {!hasApiKey && planMeta?.mode !== 'live' && (
-              <button
-                type="button"
-                onClick={onOpenApiModal}
-                className="rounded-xl border border-[#E4E4E7] bg-[#FAF9F6] px-3.5 py-2.5 text-xs font-semibold text-[#18181B] transition hover:border-[#1E5631] hover:text-[#1E5631]"
-              >
-                Add Gemini Key
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onOpenApiModal}
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
+                isKeyActive
+                  ? 'border-[#BBF7D0] bg-[#F0F7F2] text-[#1E5631] hover:bg-[#DCFCE7]'
+                  : 'border-[#E4E4E7] bg-[#FAF9F6] text-[#18181B] hover:border-[#1E5631] hover:text-[#1E5631]'
+              }`}
+            >
+              {isKeyActive ? 'Gemini Key Active' : 'Add Gemini Key'}
+            </button>
           </div>
         </div>
 
