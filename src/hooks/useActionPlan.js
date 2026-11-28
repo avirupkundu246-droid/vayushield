@@ -12,11 +12,15 @@ function getTodayDateKey() {
   return new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * @param {unknown} parsed
+ * @returns {string[] | null}
+ */
 function validateCompletedTasksPayload(parsed) {
   if (!parsed || typeof parsed !== 'object') return null;
-  if (parsed.date !== getTodayDateKey() || !Array.isArray(parsed.ids)) return null;
-  const validIds = parsed.ids.filter((id) => typeof id === 'string' && id.length <= 40);
-  return validIds;
+  const rec = /** @type {Record<string, any>} */ (parsed);
+  if (rec.date !== getTodayDateKey() || !Array.isArray(rec.ids)) return null;
+  return rec.ids.filter((id) => typeof id === 'string' && id.length <= 40);
 }
 
 /**
@@ -24,11 +28,11 @@ function validateCompletedTasksPayload(parsed) {
  * adaptive fallback generation, and Gemini rate-limit retry countdown.
  *
  * @param {object} params - Initial hook configuration.
- * @param {object} params.initialCity - Initial selected city.
- * @param {object} params.initialMetrics - Initial air quality metrics.
- * @param {object} params.initialProfile - Initial household profile.
+ * @param {import('../types/vayuTypes').CityInfo} params.initialCity - Initial selected city.
+ * @param {import('../types/vayuTypes').AirQualityMetrics} params.initialMetrics - Initial air quality metrics.
+ * @param {import('../types/vayuTypes').HouseholdProfile} params.initialProfile - Initial household profile.
  * @param {string} params.apiKey - Current user-provided Gemini API key.
- * @returns {{plan: object, planMeta: object, isGenerating: boolean, planError: string, cooldownSeconds: number, isStaleForGemini: boolean, setIsStaleForGemini: Function, completedTaskIds: string[], toggleTask: Function, applyAdaptivePlan: Function, generatePlan: Function, setPlanError: Function}} Action plan state and handlers.
+ * @returns {{plan: import('../types/vayuTypes').ActionPlan, planMeta: import('../types/vayuTypes').PlanMeta, isGenerating: boolean, planError: string, cooldownSeconds: number, isStaleForGemini: boolean, setIsStaleForGemini: import('react').Dispatch<import('react').SetStateAction<boolean>>, completedTaskIds: string[], toggleTask: (taskId: string) => void, applyAdaptivePlan: (cityObj: import('../types/vayuTypes').CityInfo, metricsObj: import('../types/vayuTypes').AirQualityMetrics, profileObj: import('../types/vayuTypes').HouseholdProfile, modelLabel?: string) => void, generatePlan: (cityObj: import('../types/vayuTypes').CityInfo, metricsObj: import('../types/vayuTypes').AirQualityMetrics, profileObj: import('../types/vayuTypes').HouseholdProfile, overrideKey?: string) => Promise<void>, setPlanError: import('react').Dispatch<import('react').SetStateAction<string>>}} Action plan state and handlers.
  */
 export function useActionPlan({ initialCity, initialMetrics, initialProfile, apiKey }) {
   const [completedTaskIds, setCompletedTaskIds] = useState(() =>
@@ -45,9 +49,7 @@ export function useActionPlan({ initialCity, initialMetrics, initialProfile, api
   const [isGenerating, setIsGenerating] = useState(false);
   const [planError, setPlanError] = useState('');
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
-  const [isStaleForGemini, setIsStaleForGemini] = useState(() =>
-    Boolean(getActiveApiKey(apiKey))
-  );
+  const [isStaleForGemini, setIsStaleForGemini] = useState(() => Boolean(getActiveApiKey(apiKey)));
 
   useEffect(() => {
     writeSafeStorageJson(TASKS_STORAGE_KEY, {
@@ -65,6 +67,12 @@ export function useActionPlan({ initialCity, initialMetrics, initialProfile, api
   }, [cooldownSeconds]);
 
   const applyAdaptivePlan = useCallback(
+    /**
+     * @param {import('../types/vayuTypes').CityInfo} cityObj
+     * @param {import('../types/vayuTypes').AirQualityMetrics} metricsObj
+     * @param {import('../types/vayuTypes').HouseholdProfile} profileObj
+     * @param {string} [modelLabel]
+     */
     (cityObj, metricsObj, profileObj, modelLabel = 'Adaptive Environmental Guide (Built-in)') => {
       setPlan(buildDemoActionPlan(cityObj, metricsObj, profileObj));
       setPlanMeta({ mode: 'demo', modelUsed: modelLabel });
@@ -73,6 +81,12 @@ export function useActionPlan({ initialCity, initialMetrics, initialProfile, api
   );
 
   const generatePlan = useCallback(
+    /**
+     * @param {import('../types/vayuTypes').CityInfo} cityObj
+     * @param {import('../types/vayuTypes').AirQualityMetrics} metricsObj
+     * @param {import('../types/vayuTypes').HouseholdProfile} profileObj
+     * @param {string} [overrideKey]
+     */
     async (cityObj, metricsObj, profileObj, overrideKey) => {
       if (cooldownSeconds > 0) return;
       setIsGenerating(true);
@@ -88,11 +102,17 @@ export function useActionPlan({ initialCity, initialMetrics, initialProfile, api
         setPlanMeta({ mode: result.mode, modelUsed: result.modelUsed });
         setIsStaleForGemini(false);
       } catch (err) {
-        setPlanError(err.message || 'Gemini unavailable — showing adaptive plan.');
-        if (err?.isRateLimit) {
-          setCooldownSeconds(err.retryAfterSeconds || 45);
+        const errorObj = /** @type {any} */ (err);
+        setPlanError(errorObj?.message || 'Gemini unavailable — showing adaptive plan.');
+        if (errorObj?.isRateLimit) {
+          setCooldownSeconds(errorObj.retryAfterSeconds || 45);
         }
-        applyAdaptivePlan(cityObj, metricsObj, profileObj, 'Adaptive Environmental Guide (Fallback)');
+        applyAdaptivePlan(
+          cityObj,
+          metricsObj,
+          profileObj,
+          'Adaptive Environmental Guide (Fallback)'
+        );
       } finally {
         setIsGenerating(false);
       }
@@ -100,11 +120,15 @@ export function useActionPlan({ initialCity, initialMetrics, initialProfile, api
     [apiKey, applyAdaptivePlan, cooldownSeconds]
   );
 
-  const toggleTask = useCallback((taskId) => {
-    setCompletedTaskIds((prev) =>
-      prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId]
-    );
-  }, []);
+  const toggleTask = useCallback(
+    /** @param {string} taskId */
+    (taskId) => {
+      setCompletedTaskIds((prev) =>
+        prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId]
+      );
+    },
+    []
+  );
 
   return {
     plan,

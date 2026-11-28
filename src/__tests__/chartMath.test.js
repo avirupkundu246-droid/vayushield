@@ -1,9 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import ExposureProjectionChart from '../components/charts/ExposureProjectionChart';
-import HourlySmogAreaChart from '../components/charts/HourlySmogAreaChart';
-import PollutantGaugeDonut from '../components/charts/PollutantGaugeDonut';
+import HourlyForecastChart from '../components/charts/HourlyForecastChart';
+import ImpactProjectionChart from '../components/charts/ImpactProjectionChart';
+import PollutantRingChart from '../components/charts/PollutantRingChart';
 import { SAMPLE_SEVERE_SCENARIO } from '../data/presets';
 import {
   computeExposureProjection,
@@ -20,16 +20,18 @@ describe('Chart Math Utilities', () => {
     expect(windowInfo.endHour).toBe('15:00');
     expect(windowInfo.avgPm25).toBeLessThan(150);
 
+    expect(findBestVentilationWindow([])).toBeNull();
     expect(getHourlyActivityRecommendation(45, 12)).toBe('Safe to Ventilate');
     expect(getHourlyActivityRecommendation(160, 80)).toBe('Mask Required');
     expect(getHourlyActivityRecommendation(280, 190)).toBe('Stay Indoors');
   });
 
   it('computes pollutant WHO exceedance ratios and normalized donut shares summing near 100%', () => {
-    const breakdown = computePollutantBreakdown(
-      { pm25: 150, pm10: 225, no2: 50, o3: 50 },
-      ['infants', 'asthma', 'commuters']
-    );
+    const breakdown = computePollutantBreakdown({ pm25: 150, pm10: 225, no2: 50, o3: 50 }, [
+      'infants',
+      'asthma',
+      'commuters',
+    ]);
 
     expect(breakdown).toHaveLength(4);
     expect(breakdown[0].label).toBe('PM2.5');
@@ -62,9 +64,9 @@ describe('Chart Math Utilities', () => {
 });
 
 describe('Interactive SVG Chart Components', () => {
-  it('renders HourlySmogAreaChart with WHO threshold and updates crosshair tooltip on focus', () => {
+  it('renders HourlyForecastChart with WHO threshold and keyboard Enter/Space crosshair activation', () => {
     render(
-      React.createElement(HourlySmogAreaChart, {
+      React.createElement(HourlyForecastChart, {
         hourly: SAMPLE_SEVERE_SCENARIO.fallbackMetrics.hourly,
       })
     );
@@ -73,13 +75,17 @@ describe('Interactive SVG Chart Components', () => {
     expect(screen.getByText(/WHO Safe \(15 µg\/m³\)/i)).toBeInTheDocument();
 
     const morningPoint = screen.getByRole('button', { name: /08:00: AQI/i });
-    fireEvent.focus(morningPoint);
+    fireEvent.keyDown(morningPoint, { key: 'Enter' });
     expect(screen.getByText(/Stay Indoors/i)).toBeInTheDocument();
+
+    const middayPoint = screen.getByRole('button', { name: /14:00: AQI/i });
+    fireEvent.keyDown(middayPoint, { key: ' ' });
+    expect(screen.getByText(/14:00/i)).toBeInTheDocument();
   });
 
-  it('renders PollutantGaugeDonut and switches household callout on pollutant click', () => {
+  it('renders PollutantRingChart and switches household callout on click and keyboard Enter', () => {
     render(
-      React.createElement(PollutantGaugeDonut, {
+      React.createElement(PollutantRingChart, {
         metrics: SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
         family: ['infants', 'commuters'],
       })
@@ -90,13 +96,13 @@ describe('Interactive SVG Chart Components', () => {
     ).toBeInTheDocument();
 
     const no2Btn = screen.getByRole('button', { name: /Inspect NO₂/i });
-    fireEvent.click(no2Btn);
+    fireEvent.keyDown(no2Btn, { key: 'Enter' });
     expect(screen.getByText(/Traffic exhaust & gas-stove NO₂/i)).toBeInTheDocument();
   });
 
-  it('renders ExposureProjectionChart and updates month readout on focus', () => {
+  it('renders ImpactProjectionChart and updates month readout on focus and Space key', () => {
     render(
-      React.createElement(ExposureProjectionChart, {
+      React.createElement(ImpactProjectionChart, {
         aqi: 300,
         pm25: 180,
         pm25ReductionPct: 50,
@@ -107,7 +113,7 @@ describe('Interactive SVG Chart Components', () => {
 
     expect(screen.getByText(/-59% total exposure/i)).toBeInTheDocument();
     const month6Point = screen.getByRole('button', { name: /Month 6: 600 kg CO2 saved/i });
-    fireEvent.focus(month6Point);
+    fireEvent.keyDown(month6Point, { key: ' ' });
     expect(screen.getByText(/Month 6: 600 kg CO₂/i)).toBeInTheDocument();
   });
 });

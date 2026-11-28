@@ -33,5 +33,71 @@ describe('Protection Tracker Utilities', () => {
       currentHour: 13,
     });
     expect(middayTracker.nextAction).toContain('Afternoon air dip');
+
+    const startHack = computeProtectionTracker({
+      plan,
+      completedPlanTaskIds: [],
+      enabledSimulatorIds: [],
+      aqi: 95,
+      currentHour: 11,
+    });
+    expect(startHack.nextAction).toContain('Start with:');
+
+    const allHacksDone = computeProtectionTracker({
+      plan,
+      completedPlanTaskIds: ['hack-0', 'hack-1', 'hack-2'],
+      enabledSimulatorIds: [],
+      aqi: 95,
+      currentHour: 11,
+    });
+    expect(allHacksDone.nextAction).toContain('Peak Thermal Inversion Lock-In');
+
+    const planDoneSimPending = computeProtectionTracker({
+      plan,
+      completedPlanTaskIds: [
+        'routine-0',
+        'routine-1',
+        'routine-2',
+        'routine-3',
+        'hack-0',
+        'hack-1',
+        'hack-2',
+        'swap-0',
+        'swap-1',
+        'swap-2',
+        'swap-3',
+      ],
+      enabledSimulatorIds: ['clean-air-room'],
+      aqi: 95,
+      currentHour: 11,
+    });
+    expect(planDoneSimPending.nextAction).toContain('Impact & Q&A');
+
+    const allDone = computeProtectionTracker({
+      plan,
+      completedPlanTaskIds: [
+        'routine-0',
+        'routine-1',
+        'routine-2',
+        'routine-3',
+        'hack-0',
+        'hack-1',
+        'hack-2',
+        'swap-0',
+        'swap-1',
+        'swap-2',
+        'swap-3',
+      ],
+      enabledSimulatorIds: [
+        'metro-commute',
+        'clean-air-room',
+        'shift-walk-time',
+        'cooking-exhaust',
+      ],
+      aqi: 95,
+      currentHour: 11,
+    });
+    expect(allDone.readinessPct).toBe(100);
+    expect(allDone.nextAction).toContain('checked off');
   });
 });

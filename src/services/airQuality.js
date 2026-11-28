@@ -1,10 +1,15 @@
+import { API_CONSTANTS } from '../constants/airQualityConstants';
 import { sanitizeUserText } from '../utils/sanitize';
 
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const AIR_QUALITY_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
-const DEFAULT_TIMEOUT_MS = 10000;
 
-function createLinkedController(externalSignal, timeoutMs = DEFAULT_TIMEOUT_MS) {
+/**
+ * @param {AbortSignal | undefined} externalSignal
+ * @param {number} [timeoutMs]
+ * @returns {{signal: AbortSignal, cleanup: () => void}}
+ */
+function createLinkedController(externalSignal, timeoutMs = API_CONSTANTS.fetchTimeoutMs) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs);
 
@@ -35,8 +40,8 @@ function createLinkedController(externalSignal, timeoutMs = DEFAULT_TIMEOUT_MS) 
  * @returns {Promise<Array<{id: string, name: string, country: string, admin1: string, latitude: number, longitude: number}>>} Matching city locations.
  */
 export async function searchCities(query, { signal } = {}) {
-  const sanitized = sanitizeUserText(query, 100);
-  if (sanitized.length < 2) return [];
+  const sanitized = sanitizeUserText(query, API_CONSTANTS.maxSearchQueryLength);
+  if (sanitized.length < API_CONSTANTS.minSearchChars) return [];
 
   const url = new URL(GEOCODING_URL);
   url.searchParams.set('name', sanitized);
@@ -52,7 +57,7 @@ export async function searchCities(query, { signal } = {}) {
     }
 
     const data = await response.json();
-    return (data.results || []).map((item) => ({
+    return (data.results || []).map((/** @type {any} */ item) => ({
       id: `${item.id || `${item.latitude}-${item.longitude}`}`,
       name: item.name,
       country: item.country || '',
@@ -104,14 +109,16 @@ export async function fetchLiveAirQuality(latitude, longitude, { signal } = {}) 
     const hourlyPm25 = data.hourly?.pm2_5 || [];
     const hourlyAqi = data.hourly?.us_aqi || [];
 
-    const hourly = hourlyTimes.slice(0, 24).map((isoTime, idx) => {
-      const hourLabel = isoTime.includes('T') ? isoTime.split('T')[1].slice(0, 5) : isoTime;
-      return {
-        hour: hourLabel,
-        pm25: Number(hourlyPm25[idx] ?? 0),
-        aqi: Number(hourlyAqi[idx] ?? 0),
-      };
-    });
+    const hourly = hourlyTimes
+      .slice(0, 24)
+      .map((/** @type {string} */ isoTime, /** @type {number} */ idx) => {
+        const hourLabel = isoTime.includes('T') ? isoTime.split('T')[1].slice(0, 5) : isoTime;
+        return {
+          hour: hourLabel,
+          pm25: Number(hourlyPm25[idx] ?? 0),
+          aqi: Number(hourlyAqi[idx] ?? 0),
+        };
+      });
 
     return {
       aqi: Math.round(current.us_aqi ?? 0),

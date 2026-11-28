@@ -3,9 +3,19 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import ChoiceImpactSimulator from '../components/ChoiceImpactSimulator';
 import { SIMULATOR_ACTIONS } from '../data/presets';
-import { calculateSimulatorMetrics } from '../utils/simulatorMath';
+import { calculateSimulatorMetrics, validateSimulatorState } from '../utils/simulatorMath';
 
 describe('Choice Impact Simulator Math', () => {
+  it('validates persisted simulator state and rejects malformed fields safely', () => {
+    expect(validateSimulatorState(null)).toBeNull();
+    const cleaned = validateSimulatorState({
+      enabledIds: ['metro-commute', 'unknown-id'],
+      sliderValues: { 'metro-commute': 20, bogus: 99, 'clean-air-room': 'bad' },
+    });
+    expect(cleaned.enabledIds).toEqual(['metro-commute']);
+    expect(cleaned.sliderValues['metro-commute']).toBe(20);
+    expect(cleaned.sliderValues['clean-air-room']).toBe(12);
+  });
   it('returns zero reduction and zero CO2 savings when no habits are active', () => {
     const result = calculateSimulatorMetrics([], {}, 300);
     expect(result.pm25ReductionPct).toBe(0);
@@ -53,6 +63,10 @@ describe('ChoiceImpactSimulator Component', () => {
     const activateAll = screen.getByRole('button', { name: /Activate All Protections/i });
     fireEvent.click(activateAll);
     expect(screen.getAllByText(/-61%/i).length).toBeGreaterThanOrEqual(1);
+
+    const distanceSlider = screen.getByLabelText(/Daily distance shifted/i);
+    fireEvent.change(distanceSlider, { target: { value: '20' } });
+    expect(screen.getByText(/20 km\/day/i)).toBeInTheDocument();
 
     const resetBtn = screen.getByRole('button', { name: /Reset/i });
     fireEvent.click(resetBtn);

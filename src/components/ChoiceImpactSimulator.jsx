@@ -1,19 +1,32 @@
-import { Check, Gauge, Leaf, RotateCcw, Sliders, Wind } from 'lucide-react';
+import { RotateCcw, Sliders } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { SIMULATOR_ACTIONS } from '../data/presets';
 import { calculateSimulatorMetrics } from '../utils/simulatorMath';
-import ExposureProjectionChart from './charts/ExposureProjectionChart';
+import ImpactProjectionChart from './charts/ImpactProjectionChart';
+import SimulatorActionItem from './SimulatorActionItem';
+import SimulatorMetricsGrid from './SimulatorMetricsGrid';
 
 const DEFAULT_ENABLED = ['clean-air-room', 'shift-walk-time'];
 
+/** @returns {Record<string, number>} */
 function buildInitialSliders() {
+  /** @type {Record<string, number>} */
   const initial = {};
   SIMULATOR_ACTIONS.forEach((a) => {
-    if (a.hasSlider) initial[a.id] = a.defaultSliderValue;
+    if (a.hasSlider && typeof a.defaultSliderValue === 'number') {
+      initial[a.id] = a.defaultSliderValue;
+    }
   });
   return initial;
 }
 
+/**
+ * Interactive habit simulator calculating PM2.5 exposure reduction, annual CO2 savings,
+ * Lung Health Score, and 12-month impact projection curves.
+ *
+ * @param {{aqi: number, pm25: number, completedChecklistRatio?: number, enabledIds?: string[], sliderValues?: Record<string, number>, onToggleAction?: (id: string) => void, onSelectAll?: () => void, onResetDefaults?: () => void, onChangeSlider?: (id: string, value: number) => void}} props - Component props.
+ * @returns {import('react').ReactElement} Simulator section.
+ */
 function ChoiceImpactSimulator({
   aqi,
   pm25,
@@ -31,6 +44,7 @@ function ChoiceImpactSimulator({
   const enabledIds = controlledEnabledIds ?? internalEnabledIds;
   const sliderValues = controlledSliderValues ?? internalSliderValues;
 
+  /** @param {string} id */
   const toggleAction = (id) => {
     if (onToggleAction) {
       onToggleAction(id);
@@ -58,28 +72,22 @@ function ChoiceImpactSimulator({
     setInternalSliderValues(buildInitialSliders());
   };
 
+  /**
+   * @param {string} id
+   * @param {number} value
+   */
   const updateSlider = (id, value) => {
     if (onChangeSlider) {
       onChangeSlider(id, value);
       return;
     }
-    setInternalSliderValues((prev) => ({
-      ...prev,
-      [id]: value,
-    }));
+    setInternalSliderValues((prev) => ({ ...prev, [id]: value }));
   };
 
   const metrics = useMemo(
     () => calculateSimulatorMetrics(enabledIds, sliderValues, aqi),
     [enabledIds, sliderValues, aqi]
   );
-
-  const scoreTier =
-    metrics.lungScore >= 75
-      ? { label: 'Strong Protection', color: 'text-[#065F46]', bar: 'bg-[#1E5631]' }
-      : metrics.lungScore >= 52
-        ? { label: 'Moderate Protection', color: 'text-[#92400E]', bar: 'bg-[#D97706]' }
-        : { label: 'High Exposure Risk', color: 'text-[#991B1B]', bar: 'bg-[#DC2626]' };
 
   return (
     <section
@@ -120,142 +128,26 @@ function ChoiceImpactSimulator({
         </div>
       </div>
 
-      {/* 4 Clean Toggles */}
       <div className="mt-4 space-y-2.5">
-        {SIMULATOR_ACTIONS.map((action) => {
-          const active = enabledIds.includes(action.id);
-          const sliderVal = sliderValues[action.id] ?? action.defaultSliderValue;
-
-          return (
-            <div
-              key={action.id}
-              className={`rounded-xl border p-3.5 transition ${
-                active
-                  ? 'border-[#1E5631]/40 bg-[#F0F7F2]'
-                  : 'border-[#E4E4E7] bg-[#FAF9F6] hover:border-[#D4D4D8]'
-              }`}
-            >
-              <div className="flex items-start gap-3">
-                <button
-                  type="button"
-                  onClick={() => toggleAction(action.id)}
-                  aria-pressed={active}
-                  aria-label={`Toggle ${action.title}`}
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                    active
-                      ? 'border-[#1E5631] bg-[#1E5631] text-white'
-                      : 'border-[#D4D4D8] bg-white text-transparent hover:border-[#1E5631]'
-                  }`}
-                >
-                  <Check className="h-3.5 w-3.5 stroke-[3]" aria-hidden="true" />
-                </button>
-
-                <div className="flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => toggleAction(action.id)}
-                      className="text-left text-xs font-semibold text-[#18181B]"
-                    >
-                      {action.title}
-                    </button>
-                    <span className="rounded-full border border-[#E4E4E7] bg-white px-2 py-0.5 text-[10px] font-medium text-[#52525B]">
-                      {action.category}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#52525B]">
-                    {action.description}
-                  </p>
-
-                  {action.hasSlider && active && (
-                    <div className="mt-3 rounded-lg border border-[#E4E4E7] bg-white px-3 py-2">
-                      <div className="mb-1 flex items-center justify-between text-[11px]">
-                        <label htmlFor={`slider-${action.id}`} className="font-medium text-[#52525B]">
-                          {action.sliderLabel}
-                        </label>
-                        <span className="font-mono font-semibold text-[#1E5631]">
-                          {sliderVal} {action.sliderUnit}
-                        </span>
-                      </div>
-                      <input
-                        id={`slider-${action.id}`}
-                        type="range"
-                        min={action.sliderMin}
-                        max={action.sliderMax}
-                        step={action.sliderStep}
-                        value={sliderVal}
-                        aria-label={action.sliderLabel}
-                        onChange={(e) => updateSlider(action.id, Number(e.target.value))}
-                        className="h-1.5 w-full cursor-pointer accent-[#1E5631]"
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {SIMULATOR_ACTIONS.map((action) => (
+          <SimulatorActionItem
+            key={action.id}
+            action={action}
+            active={enabledIds.includes(action.id)}
+            sliderVal={sliderValues[action.id] ?? action.defaultSliderValue ?? 0}
+            onToggle={toggleAction}
+            onChangeSlider={updateSlider}
+          />
+        ))}
       </div>
 
-      {/* Live Impact Metrics */}
-      <div
-        aria-live="polite"
-        className="mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-[#E4E4E7] bg-[#FAF9F6] p-4 sm:grid-cols-3"
-      >
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52525B]">
-            <Wind className="h-3.5 w-3.5 text-[#1E5631]" aria-hidden="true" />
-            PM2.5 Cut
-          </div>
-          <p className="mt-1 font-mono text-2xl font-extrabold text-[#18181B]">
-            -{metrics.pm25ReductionPct}%
-          </p>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
-            <div
-              className="h-full rounded-full bg-[#1E5631] transition-all duration-300"
-              style={{ width: `${metrics.pm25ReductionPct}%` }}
-            />
-          </div>
-        </div>
+      <SimulatorMetricsGrid
+        pm25ReductionPct={metrics.pm25ReductionPct}
+        annualCo2SavedKg={metrics.annualCo2SavedKg}
+        lungScore={metrics.lungScore}
+      />
 
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52525B]">
-            <Leaf className="h-3.5 w-3.5 text-[#065F46]" aria-hidden="true" />
-            Annual CO₂ Saved
-          </div>
-          <p className="mt-1 font-mono text-2xl font-extrabold text-[#065F46]">
-            {metrics.annualCo2SavedKg.toLocaleString()} kg
-          </p>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
-            <div
-              className="h-full rounded-full bg-[#059669] transition-all duration-300"
-              style={{
-                width: `${Math.min(100, Math.round((metrics.annualCo2SavedKg / 2000) * 100))}%`,
-              }}
-            />
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52525B]">
-            <Gauge className="h-3.5 w-3.5 text-[#18181B]" aria-hidden="true" />
-            Lung Health Score
-          </div>
-          <p className={`mt-1 font-mono text-2xl font-extrabold ${scoreTier.color}`}>
-            {metrics.lungScore}
-            <span className="text-xs font-normal text-[#52525B]">/100</span>
-          </p>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E4E4E7]">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${scoreTier.bar}`}
-              style={{ width: `${metrics.lungScore}%` }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Dynamic Before-vs-After Inhalation & 12-Month Projection SVG Chart */}
-      <ExposureProjectionChart
+      <ImpactProjectionChart
         aqi={aqi}
         pm25={pm25}
         pm25ReductionPct={metrics.pm25ReductionPct}

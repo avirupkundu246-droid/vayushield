@@ -1,10 +1,18 @@
-import { Bot, Loader2, MessageSquare, Send, User } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { QUICK_ASK_PROMPTS, getAqiSeverity } from '../data/presets';
+import { MessageSquare, Send } from 'lucide-react';
+import { memo, useRef, useState } from 'react';
+import { API_CONSTANTS, getAqiSeverity } from '../constants/airQualityConstants';
+import { QUICK_ASK_PROMPTS } from '../data/presets';
 import { askSmogAssistant } from '../services/geminiService';
 import { sanitizeUserText } from '../utils/sanitize';
+import ChatMessagesList from './ChatMessagesList';
 
-export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
+/**
+ * Dedicated Q&A panel grounded in the active city's live AQI and household profile.
+ *
+ * @param {{city: import('../types/vayuTypes').CityInfo, metrics: import('../types/vayuTypes').AirQualityMetrics, profile: import('../types/vayuTypes').HouseholdProfile, apiKey: string}} props - Component props.
+ * @returns {import('react').ReactElement} Advisor chat panel.
+ */
+function SmogAssistantChat({ city, metrics, profile, apiKey }) {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState([
@@ -14,15 +22,15 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
     },
   ]);
 
-  const scrollRef = useRef(null);
+  const scrollRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const severity = getAqiSeverity(metrics?.aqi ?? 0);
 
+  /** @param {string} questionText */
   const sendQuestion = async (questionText) => {
-    const trimmed = sanitizeUserText(questionText, 500);
+    const trimmed = sanitizeUserText(questionText, API_CONSTANTS.maxChatPromptLength);
     if (!trimmed || loading) return;
 
-    const userMsg = { role: 'user', text: trimmed };
-    const updatedHistory = [...messages, userMsg];
+    const updatedHistory = [...messages, { role: 'user', text: trimmed }];
     setMessages(updatedHistory);
     setInput('');
     setLoading(true);
@@ -42,16 +50,11 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
       });
       setMessages((prev) => [...prev, { role: 'assistant', text: res.answer, mode: res.mode }]);
     } catch (err) {
-      const msg = err?.isRateLimit
-        ? `Free-tier rate limit reached — please retry in ${err.retryAfterSeconds || 45}s or switch to Built-in Guide.`
-        : err?.message || 'Unable to reach Gemini right now. Please try again shortly.';
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          text: msg,
-        },
-      ]);
+      const errObj = /** @type {any} */ (err);
+      const msg = errObj?.isRateLimit
+        ? `Free-tier rate limit reached — please retry in ${errObj.retryAfterSeconds || API_CONSTANTS.defaultRateLimitCooldownSec}s or switch to Built-in Guide.`
+        : errObj?.message || 'Unable to reach Gemini right now. Please try again shortly.';
+      setMessages((prev) => [...prev, { role: 'assistant', text: msg }]);
     } finally {
       setLoading(false);
       setTimeout(() => {
@@ -65,7 +68,6 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
       aria-labelledby="advisor-qa-heading"
       className="flex flex-col overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white shadow-xs"
     >
-      {/* Header */}
       <div className="flex flex-col justify-between gap-2 border-b border-[#F4F4F5] px-5 py-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0F7F2] text-[#1E5631]">
@@ -89,7 +91,6 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
         </div>
       </div>
 
-      {/* Quick-Ask Prompts */}
       <div className="border-b border-[#F4F4F5] bg-[#FAF9F6] px-5 py-3">
         <p className="mb-2 text-[11px] font-semibold text-[#52525B]">Common questions:</p>
         <div className="flex flex-wrap gap-1.5">
@@ -106,51 +107,13 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
         </div>
       </div>
 
-      {/* Conversation History */}
-      <div
-        ref={scrollRef}
-        aria-live="polite"
-        className="min-h-[300px] max-h-[420px] space-y-3.5 overflow-y-auto p-5"
-      >
-        {messages.map((msg, idx) => (
-          <div
-            key={idx}
-            className={`flex items-start gap-2.5 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
-          >
-            <div
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                msg.role === 'user'
-                  ? 'bg-[#1E5631] text-white'
-                  : 'border border-[#E4E4E7] bg-[#F0F7F2] text-[#1E5631]'
-              }`}
-            >
-              {msg.role === 'user' ? (
-                <User className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </div>
-            <div
-              className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-line ${
-                msg.role === 'user'
-                  ? 'bg-[#1E5631] text-white'
-                  : 'border border-[#E4E4E7] bg-[#FAF9F6] text-[#18181B]'
-              }`}
-            >
-              {msg.text}
-            </div>
-          </div>
-        ))}
+      <ChatMessagesList
+        messages={messages}
+        loading={loading}
+        cityName={city.name}
+        scrollRef={scrollRef}
+      />
 
-        {loading && (
-          <div role="status" className="flex items-center gap-2 text-xs text-[#52525B]">
-            <Loader2 className="h-4 w-4 animate-spin text-[#1E5631]" aria-hidden="true" />
-            <span>Checking {city.name} air quality and household guidance...</span>
-          </div>
-        )}
-      </div>
-
-      {/* Input Form */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -158,15 +121,22 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
         }}
         className="flex items-center gap-2 border-t border-[#E4E4E7] bg-[#FAF9F6] p-3"
       >
+        <label htmlFor="advisor-question-input" className="sr-only">
+          Your air quality question
+        </label>
         <input
+          id="advisor-question-input"
           type="text"
           value={input}
-          maxLength={500}
-          aria-label="Ask the Air Quality Advisor"
+          maxLength={API_CONSTANTS.maxChatPromptLength}
+          aria-describedby="advisor-input-hint"
           onChange={(e) => setInput(e.target.value)}
           placeholder={`Ask a question about ${city.name} air quality...`}
           className="flex-1 rounded-xl border border-[#E4E4E7] bg-white px-3.5 py-2 text-sm text-[#18181B] placeholder-[#71717A] outline-none focus:border-[#1E5631]"
         />
+        <span id="advisor-input-hint" className="sr-only">
+          Enter up to {API_CONSTANTS.maxChatPromptLength} characters to ask about local smog safety.
+        </span>
         <button
           type="submit"
           disabled={loading || !input.trim()}
@@ -180,3 +150,5 @@ export default function SmogAssistantChat({ city, metrics, profile, apiKey }) {
     </section>
   );
 }
+
+export default memo(SmogAssistantChat);

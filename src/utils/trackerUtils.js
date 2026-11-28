@@ -3,7 +3,7 @@ import { SIMULATOR_ACTIONS } from '../data/presets';
 /**
  * Generates deterministic task IDs for all trackable items in an action plan.
  *
- * @param {object | null | undefined} plan - Structured action plan object.
+ * @param {import('../types/vayuTypes').ActionPlan | null | undefined} plan - Structured action plan.
  * @returns {string[]} Array of task identifiers across routine, IAQ, and swap modules.
  */
 export function buildPlanTaskIds(plan) {
@@ -17,13 +17,8 @@ export function buildPlanTaskIds(plan) {
 /**
  * Computes Today's Checklist completion progress and a context-aware next action.
  *
- * @param {object} params - Tracker computation parameters.
- * @param {object} params.plan - Current daily action plan.
- * @param {string[]} params.completedPlanTaskIds - Checked-off plan task IDs.
- * @param {string[]} params.enabledSimulatorIds - Active Choice Impact Simulator IDs.
- * @param {number} params.aqi - Current city US AQI reading.
- * @param {number} [params.currentHour] - Local hour (0–23) for time-sensitive guidance.
- * @returns {{totalTasks: number, completedTasks: number, completedPlanCount: number, totalPlanTasks: number, readinessPct: number, nextAction: string}} Tracker summary metrics.
+ * @param {{plan: import('../types/vayuTypes').ActionPlan, completedPlanTaskIds: string[], enabledSimulatorIds: string[], aqi: number, currentHour?: number}} params - Tracker computation inputs.
+ * @returns {import('../types/vayuTypes').TrackerSummary} Tracker summary metrics.
  */
 export function computeProtectionTracker({
   plan,
@@ -33,19 +28,15 @@ export function computeProtectionTracker({
   currentHour = new Date().getHours(),
 }) {
   const planTaskIds = buildPlanTaskIds(plan);
-  const completedPlanCount = planTaskIds.filter((id) =>
-    completedPlanTaskIds.includes(id)
-  ).length;
+  const completedPlanCount = planTaskIds.filter((id) => completedPlanTaskIds.includes(id)).length;
   const simulatorCount = (enabledSimulatorIds || []).length;
-
   const totalTasks = planTaskIds.length + SIMULATOR_ACTIONS.length;
   const completedTasks = completedPlanCount + simulatorCount;
-
   const completionRatio = totalTasks > 0 ? completedTasks / totalTasks : 0;
   const readinessPct = Math.min(100, Math.round(completionRatio * 100));
 
   const numericAqi = Number(aqi || 0);
-  let nextAction = '';
+  let nextAction;
 
   if (numericAqi > 200 && (currentHour < 10 || currentHour >= 18)) {
     nextAction = `Keep doors & windows closed right now (AQI ${numericAqi}) and run indoor filtration.`;

@@ -130,7 +130,9 @@ describe('Gemini Service & Error Handling', () => {
 
   it('does not double-retry models.generateContent when interactions.create hits 429', async () => {
     mockInteractionsCreate.mockRejectedValue(
-      new Error('429 {"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"30s"}]}}')
+      new Error(
+        '429 {"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"30s"}]}}'
+      )
     );
 
     await expect(
@@ -157,7 +159,11 @@ describe('Gemini Service & Error Handling', () => {
     );
 
     mockInteractionsCreate
-      .mockRejectedValueOnce(new Error('503 {"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}'))
+      .mockRejectedValueOnce(
+        new Error(
+          '503 {"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}'
+        )
+      )
       .mockResolvedValueOnce({ output_text: JSON.stringify(mockPlan) });
 
     const res = await generatePersonalizedPlan({
@@ -175,9 +181,7 @@ describe('Gemini Service & Error Handling', () => {
   });
 
   it('throws clean unavailable error when all fallback models return 503', async () => {
-    mockInteractionsCreate.mockRejectedValue(
-      new Error('503 UNAVAILABLE: high demand')
-    );
+    mockInteractionsCreate.mockRejectedValue(new Error('503 UNAVAILABLE: high demand'));
 
     await expect(
       generatePersonalizedPlan({

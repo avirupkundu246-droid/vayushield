@@ -50,11 +50,13 @@ describe('VayuShield App Integration', () => {
     vi.unstubAllEnvs();
   });
 
-  it('renders semantic landmarks, inline household customization, and fetches live AQI without auto-calling Gemini', async () => {
+  it('renders skip-link, semantic landmarks, inline household customization, and fetches live AQI without auto-calling Gemini', async () => {
     render(<App />);
 
+    const skipLink = screen.getByRole('link', { name: /Skip to main content/i });
+    expect(skipLink).toHaveAttribute('href', '#main-content');
     expect(screen.getByRole('banner')).toBeInTheDocument();
-    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
     expect(screen.getByRole('navigation', { name: /Main views/i })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /Primary actions/i })).toBeInTheDocument();
 
@@ -65,12 +67,10 @@ describe('VayuShield App Integration', () => {
     expect(mockFetchLiveAirQuality).toHaveBeenCalledTimes(1);
     expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
 
-    // Toggle inline household customization cleanly
     const customizeBtn = screen.getByRole('button', { name: /Customize Household/i });
     fireEvent.click(customizeBtn);
     expect(screen.getByRole('button', { name: /Elderly \(65\+\)/i })).toBeInTheDocument();
 
-    // Switching city preset fetches live AQI but does NOT auto-trigger Gemini
     fireEvent.click(screen.getByRole('button', { name: 'Kolkata' }));
     await waitFor(() => {
       expect(mockFetchLiveAirQuality).toHaveBeenCalledTimes(2);
@@ -78,12 +78,26 @@ describe('VayuShield App Integration', () => {
     expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
   });
 
+  it('recovers cleanly when live Open-Meteo fetch fails or localStorage contains malformed data', async () => {
+    localStorage.setItem('vayushield_simulator_state_v1', '{broken-json');
+    localStorage.setItem('vayushield_completed_tasks_v1', '{broken-json');
+    mockFetchLiveAirQuality.mockRejectedValueOnce(new Error('Network offline'));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Live Open-Meteo fetch failed \(Network offline\)/i)
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByText('348').length).toBeGreaterThanOrEqual(1);
+  });
+
   it('loads Sample Severe Smog Scenario and updates Today’s Checklist count live', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
 
-    const sampleBtn = screen.getByRole('button', { name: /Load Sample Severe Smog Scenario/i });
-    fireEvent.click(sampleBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Load Sample Severe Smog Scenario/i }));
 
     await waitFor(() => {
       expect(screen.getAllByText('348').length).toBeGreaterThanOrEqual(1);
@@ -94,7 +108,6 @@ describe('VayuShield App Integration', () => {
     expect(screen.getByText('Sustainable Swaps')).toBeInTheDocument();
     expect(mockGeneratePersonalizedPlan).not.toHaveBeenCalled();
 
-    // Check off first checklist item and verify pill increments (2 -> 3 of 15 done today)
     expect(screen.getByText(/2 of 15 done today/i)).toBeInTheDocument();
     const checkboxes = screen.getAllByRole('checkbox');
     fireEvent.click(checkboxes[0]);
@@ -112,8 +125,7 @@ describe('VayuShield App Integration', () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
 
-    const generateBtn = screen.getByRole('button', { name: /Generate Personalized AI Plan/i });
-    fireEvent.click(generateBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Generate Personalized AI Plan/i }));
 
     await waitFor(() => {
       expect(
@@ -148,17 +160,19 @@ describe('VayuShield App Integration', () => {
     await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
 
     fireEvent.click(screen.getByRole('button', { name: /Impact & Q&A/i }));
-
     expect(screen.getByText('Choice Impact Simulator')).toBeInTheDocument();
     expect(screen.getByText('Ask the Air Quality Advisor')).toBeInTheDocument();
 
-    const quickAsk = screen.getByRole('button', {
-      name: /Is it safe for my 4-year-old to play outside right now\?/i,
-    });
-    fireEvent.click(quickAsk);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Is it safe for my 4-year-old to play outside right now\?/i,
+      })
+    );
 
     await waitFor(() => {
-      expect(screen.getByText(/Avoid outdoor play right now; AQI is elevated\./i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Avoid outdoor play right now; AQI is elevated\./i)
+      ).toBeInTheDocument();
     });
     expect(mockAskSmogAssistant).toHaveBeenCalledTimes(1);
   });

@@ -9,7 +9,10 @@
 export function sanitizeUserText(input, maxLength = 200) {
   if (typeof input !== 'string') return '';
 
-  const withoutScriptBlocks = input.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, ' ');
+  const withoutScriptBlocks = input.replace(
+    /<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi,
+    ' '
+  );
   const withoutHtmlTags = withoutScriptBlocks.replace(/<[^>]*>/g, '');
   const withoutControlChars = Array.from(withoutHtmlTags, (ch) => {
     const code = ch.charCodeAt(0);
