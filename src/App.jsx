@@ -15,11 +15,18 @@ import {
 import { useActionPlan } from './hooks/useActionPlan';
 import { useAirQuality } from './hooks/useAirQuality';
 import { getActiveApiKey } from './services/geminiService';
+import {
+  readSafeStorageJson,
+  readSafeStorageString,
+  writeSafeStorageJson,
+  writeSafeStorageString,
+} from './utils/storage';
 import { computeProtectionTracker } from './utils/trackerUtils';
 
 const STORAGE_KEY = 'vayushield_gemini_api_key';
 const SIMULATOR_STORAGE_KEY = 'vayushield_simulator_state_v1';
 const DEFAULT_SIMULATOR_ENABLED = ['clean-air-room', 'shift-walk-time'];
+const VALID_SIMULATOR_IDS = new Set(SIMULATOR_ACTIONS.map((a) => a.id));
 
 function buildInitialSliders() {
   const initial = {};
@@ -29,52 +36,53 @@ function buildInitialSliders() {
   return initial;
 }
 
+function validateSimulatorState(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const enabledIds = Array.isArray(parsed.enabledIds)
+    ? parsed.enabledIds.filter((id) => typeof id === 'string' && VALID_SIMULATOR_IDS.has(id))
+    : DEFAULT_SIMULATOR_ENABLED;
+
+  const baseSliders = buildInitialSliders();
+  const sliderValues = { ...baseSliders };
+  if (parsed.sliderValues && typeof parsed.sliderValues === 'object') {
+    for (const action of SIMULATOR_ACTIONS) {
+      if (!action.hasSlider) continue;
+      const rawVal = Number(parsed.sliderValues[action.id]);
+      if (Number.isFinite(rawVal) && rawVal >= action.sliderMin && rawVal <= action.sliderMax) {
+        sliderValues[action.id] = rawVal;
+      }
+    }
+  }
+
+  return { enabledIds, sliderValues };
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('today');
   const [profile, setProfile] = useState(DEFAULT_PROFILE);
 
-  const [apiKey, setApiKey] = useState(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [apiKey, setApiKey] = useState(() => readSafeStorageString(STORAGE_KEY, ''));
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
 
-  const [enabledSimulatorIds, setEnabledSimulatorIds] = useState(() => {
-    try {
-      const raw = localStorage.getItem(SIMULATOR_STORAGE_KEY);
-      if (!raw) return DEFAULT_SIMULATOR_ENABLED;
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed?.enabledIds) ? parsed.enabledIds : DEFAULT_SIMULATOR_ENABLED;
-    } catch {
-      return DEFAULT_SIMULATOR_ENABLED;
-    }
-  });
+  const [initialSimulatorState] = useState(() =>
+    readSafeStorageJson(SIMULATOR_STORAGE_KEY, validateSimulatorState, {
+      enabledIds: DEFAULT_SIMULATOR_ENABLED,
+      sliderValues: buildInitialSliders(),
+    })
+  );
 
-  const [simulatorSliders, setSimulatorSliders] = useState(() => {
-    try {
-      const raw = localStorage.getItem(SIMULATOR_STORAGE_KEY);
-      if (!raw) return buildInitialSliders();
-      const parsed = JSON.parse(raw);
-      return parsed?.sliderValues
-        ? { ...buildInitialSliders(), ...parsed.sliderValues }
-        : buildInitialSliders();
-    } catch {
-      return buildInitialSliders();
-    }
-  });
+  const [enabledSimulatorIds, setEnabledSimulatorIds] = useState(
+    initialSimulatorState.enabledIds
+  );
+  const [simulatorSliders, setSimulatorSliders] = useState(
+    initialSimulatorState.sliderValues
+  );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        SIMULATOR_STORAGE_KEY,
-        JSON.stringify({ enabledIds: enabledSimulatorIds, sliderValues: simulatorSliders })
-      );
-    } catch {
-      // Ignore storage errors
-    }
+    writeSafeStorageJson(SIMULATOR_STORAGE_KEY, {
+      enabledIds: enabledSimulatorIds,
+      sliderValues: simulatorSliders,
+    });
   }, [enabledSimulatorIds, simulatorSliders]);
 
   const {
@@ -107,17 +115,12 @@ export default function App() {
     apiKey,
   });
 
-  const envHasKey = Boolean((import.meta.env.VITE_GEMINI_API_KEY || '').trim());
-  const hasAnyKey = Boolean(getActiveApiKey(apiKey));
+  const envHasKey = Boolean(String(import.meta.env.VITE_GEMINI_API_KEY || '').trim());
+  const hasAnyKey = envHasKey || Boolean(getActiveApiKey(apiKey));
 
   const handleSaveApiKey = (newKey) => {
     setApiKey(newKey);
-    try {
-      if (newKey) localStorage.setItem(STORAGE_KEY, newKey);
-      else localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
+    writeSafeStorageString(STORAGE_KEY, newKey);
   };
 
   const handleSelectCity = (cityObj) => {

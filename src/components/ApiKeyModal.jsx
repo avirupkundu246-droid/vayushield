@@ -64,7 +64,7 @@ export default function ApiKeyModal({ isOpen, onClose, apiKey, onSaveKey, envHas
               value={draft}
               maxLength={120}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="AIzaSy..."
+              placeholder="Enter your Gemini API key"
               className="w-full rounded-xl border border-[#E4E4E7] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#18181B] placeholder-[#71717A] outline-none transition focus:border-[#1E5631] focus:bg-white"
             />
             <p className="mt-2 text-xs leading-relaxed text-[#52525B]">

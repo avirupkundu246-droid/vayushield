@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PRESET_CITIES, SAMPLE_SEVERE_SCENARIO } from '../data/presets';
 import { fetchLiveAirQuality } from '../services/airQuality';
 
+/**
+ * Custom hook managing live Open-Meteo air quality fetching, AbortController cleanup,
+ * loading/error states, and one-click sample severe smog scenario state.
+ *
+ * @param {object} [initialCity=PRESET_CITIES[0]] - Default city to load on mount.
+ * @returns {{selectedCity: object, metrics: object, aqiLoading: boolean, aqiError: string, isSampleMode: boolean, loadCityAirQuality: Function, applySampleScenario: Function}} Air quality state and actions.
+ */
 export function useAirQuality(initialCity = PRESET_CITIES[0]) {
   const [selectedCity, setSelectedCity] = useState(initialCity);
   const [metrics, setMetrics] = useState(SAMPLE_SEVERE_SCENARIO.fallbackMetrics);

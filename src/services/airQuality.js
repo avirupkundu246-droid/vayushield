@@ -27,6 +27,13 @@ function createLinkedController(externalSignal, timeoutMs = DEFAULT_TIMEOUT_MS) 
   return { signal: controller.signal, cleanup };
 }
 
+/**
+ * Searches Open-Meteo Geocoding API for cities matching a sanitized query.
+ *
+ * @param {string} query - Raw city search query.
+ * @param {{signal?: AbortSignal}} [options] - Optional AbortSignal for request cancellation.
+ * @returns {Promise<Array<{id: string, name: string, country: string, admin1: string, latitude: number, longitude: number}>>} Matching city locations.
+ */
 export async function searchCities(query, { signal } = {}) {
   const sanitized = sanitizeUserText(query, 100);
   if (sanitized.length < 2) return [];
@@ -58,6 +65,14 @@ export async function searchCities(query, { signal } = {}) {
   }
 }
 
+/**
+ * Fetches live US AQI, PM2.5, PM10, NO2, CO, O3, and 24-hour hourly forecast from Open-Meteo.
+ *
+ * @param {number} latitude - Geographic latitude in decimal degrees.
+ * @param {number} longitude - Geographic longitude in decimal degrees.
+ * @param {{signal?: AbortSignal}} [options] - Optional AbortSignal for request cancellation.
+ * @returns {Promise<{aqi: number, pm25: number, pm10: number, no2: number, co: number, o3: number, timestamp: string, timezone: string, source: string, hourly: Array<{hour: string, pm25: number, aqi: number}>}>} Normalized air quality telemetry.
+ */
 export async function fetchLiveAirQuality(latitude, longitude, { signal } = {}) {
   const lat = Number(latitude);
   const lon = Number(longitude);

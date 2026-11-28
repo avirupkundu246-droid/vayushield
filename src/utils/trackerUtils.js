@@ -1,5 +1,11 @@
 import { SIMULATOR_ACTIONS } from '../data/presets';
 
+/**
+ * Generates deterministic task IDs for all trackable items in an action plan.
+ *
+ * @param {object | null | undefined} plan - Structured action plan object.
+ * @returns {string[]} Array of task identifiers across routine, IAQ, and swap modules.
+ */
 export function buildPlanTaskIds(plan) {
   if (!plan) return [];
   const routineIds = (plan.dailyRoutine || []).map((_, idx) => `routine-${idx}`);
@@ -8,6 +14,17 @@ export function buildPlanTaskIds(plan) {
   return [...routineIds, ...hackIds, ...swapIds];
 }
 
+/**
+ * Computes Today's Checklist completion progress and a context-aware next action.
+ *
+ * @param {object} params - Tracker computation parameters.
+ * @param {object} params.plan - Current daily action plan.
+ * @param {string[]} params.completedPlanTaskIds - Checked-off plan task IDs.
+ * @param {string[]} params.enabledSimulatorIds - Active Choice Impact Simulator IDs.
+ * @param {number} params.aqi - Current city US AQI reading.
+ * @param {number} [params.currentHour] - Local hour (0–23) for time-sensitive guidance.
+ * @returns {{totalTasks: number, completedTasks: number, completedPlanCount: number, totalPlanTasks: number, readinessPct: number, nextAction: string}} Tracker summary metrics.
+ */
 export function computeProtectionTracker({
   plan,
   completedPlanTaskIds,

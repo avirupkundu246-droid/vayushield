@@ -125,6 +125,15 @@ describe('VayuShield App Integration', () => {
     expect(retryBtn).toBeDisabled();
   });
 
+  it('displays "Gemini Key Active" in header whenever VITE_GEMINI_API_KEY is present in env', async () => {
+    vi.stubEnv('VITE_GEMINI_API_KEY', 'env-test-key-123');
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText('215').length).toBeGreaterThanOrEqual(1));
+    expect(screen.getByRole('button', { name: /Configure Gemini API Key/i })).toHaveTextContent(
+      'Gemini Key Active'
+    );
+  });
+
   it('switches to Impact & Q&A tab, shows simulator, and submits a quick-ask prompt', async () => {
     mockGeneratePersonalizedPlan.mockResolvedValue({
       plan: buildDemoActionPlan(

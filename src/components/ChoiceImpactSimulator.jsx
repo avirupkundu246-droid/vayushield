@@ -1,5 +1,5 @@
 import { Check, Gauge, Leaf, RotateCcw, Sliders, Wind } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { SIMULATOR_ACTIONS } from '../data/presets';
 import { calculateSimulatorMetrics } from '../utils/simulatorMath';
 import ExposureProjectionChart from './charts/ExposureProjectionChart';
@@ -14,7 +14,7 @@ function buildInitialSliders() {
   return initial;
 }
 
-export default function ChoiceImpactSimulator({
+function ChoiceImpactSimulator({
   aqi,
   pm25,
   completedChecklistRatio = 0,
@@ -265,3 +265,5 @@ export default function ChoiceImpactSimulator({
     </section>
   );
 }
+
+export default memo(ChoiceImpactSimulator);

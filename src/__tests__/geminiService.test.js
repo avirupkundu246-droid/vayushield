@@ -119,7 +119,7 @@ describe('Gemini Service & Error Handling', () => {
       city: PRESET_CITIES[0],
       metrics: SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
       profile: SAMPLE_SEVERE_SCENARIO.profile,
-      apiKey: 'AIzaSyTestKey1234567890',
+      apiKey: 'test-gemini-api-key-mock',
     });
 
     expect(res.mode).toBe('live');
@@ -138,7 +138,7 @@ describe('Gemini Service & Error Handling', () => {
         city: PRESET_CITIES[0],
         metrics: SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
         profile: SAMPLE_SEVERE_SCENARIO.profile,
-        apiKey: 'AIzaSyTestKey1234567890',
+        apiKey: 'test-gemini-api-key-mock',
       })
     ).rejects.toMatchObject({
       isRateLimit: true,
@@ -147,6 +147,51 @@ describe('Gemini Service & Error Handling', () => {
     });
 
     expect(mockModelsGenerateContent).not.toHaveBeenCalled();
+  });
+
+  it('falls back to gemini-3.5-flash-lite when primary model returns 503 high demand', async () => {
+    const mockPlan = buildDemoActionPlan(
+      PRESET_CITIES[0],
+      SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
+      SAMPLE_SEVERE_SCENARIO.profile
+    );
+
+    mockInteractionsCreate
+      .mockRejectedValueOnce(new Error('503 {"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}'))
+      .mockResolvedValueOnce({ output_text: JSON.stringify(mockPlan) });
+
+    const res = await generatePersonalizedPlan({
+      city: PRESET_CITIES[0],
+      metrics: SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
+      profile: SAMPLE_SEVERE_SCENARIO.profile,
+      apiKey: 'test-gemini-api-key-mock',
+    });
+
+    expect(mockInteractionsCreate).toHaveBeenCalledTimes(2);
+    expect(mockInteractionsCreate.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+    expect(mockInteractionsCreate.mock.calls[1][0].model).toBe('gemini-3.5-flash-lite');
+    expect(res.mode).toBe('live');
+    expect(res.modelUsed).toBe('gemini-3.5-flash-lite');
+  });
+
+  it('throws clean unavailable error when all fallback models return 503', async () => {
+    mockInteractionsCreate.mockRejectedValue(
+      new Error('503 UNAVAILABLE: high demand')
+    );
+
+    await expect(
+      generatePersonalizedPlan({
+        city: PRESET_CITIES[0],
+        metrics: SAMPLE_SEVERE_SCENARIO.fallbackMetrics,
+        profile: SAMPLE_SEVERE_SCENARIO.profile,
+        apiKey: 'test-gemini-api-key-mock',
+      })
+    ).rejects.toMatchObject({
+      isUnavailable: true,
+      message: 'Gemini models are experiencing high demand — showing adaptive plan.',
+    });
+
+    expect(mockInteractionsCreate).toHaveBeenCalledTimes(2);
   });
 
   it('answers community smog assistant questions in Demo Mode and rejects empty sanitized input', async () => {

@@ -1,6 +1,10 @@
 /**
- * Strips HTML/script tags, control characters, and enforces a strict max length
- * before passing user-supplied strings to external APIs or UI renderers.
+ * Strips HTML/script tags and control characters, collapses whitespace,
+ * and enforces a strict maximum character length before API or UI use.
+ *
+ * @param {string} input - Raw user-provided text.
+ * @param {number} [maxLength=200] - Maximum allowed character length.
+ * @returns {string} Sanitized plain text string.
  */
 export function sanitizeUserText(input, maxLength = 200) {
   if (typeof input !== 'string') return '';

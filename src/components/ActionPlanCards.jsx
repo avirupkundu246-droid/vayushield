@@ -8,6 +8,7 @@ import {
   Sparkles,
   TrendingDown,
 } from 'lucide-react';
+import { memo } from 'react';
 
 const STATUS_BADGES = {
   avoid: {
@@ -24,7 +25,7 @@ const STATUS_BADGES = {
   },
 };
 
-export default function ActionPlanCards({
+function ActionPlanCards({
   plan,
   isGenerating,
   planMeta,
@@ -111,7 +112,7 @@ export default function ActionPlanCards({
               )}
             </button>
 
-            {planMeta?.mode !== 'live' && (
+            {!hasApiKey && planMeta?.mode !== 'live' && (
               <button
                 type="button"
                 onClick={onOpenApiModal}
@@ -378,3 +379,5 @@ export default function ActionPlanCards({
     </section>
   );
 }
+
+export default memo(ActionPlanCards);

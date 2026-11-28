@@ -4,12 +4,14 @@ VayuShield helps families and communities navigate severe urban air pollution an
 
 ---
 
-## Problem Statement Alignment
+## Problem Statement Alignment (Challenge 6 Matrix)
 
-1. **Location & Lifestyle Personalization:** Live city search and presets via Open-Meteo Geocoding + Air Quality APIs paired with inline household profiling (family needs, home type, commute mode, cooking fuel, and budget tier).
-2. **Low-Emission Daily Routines:** Time-blocked exposure guidance showing when to stay indoors, wear a mask, or ventilate during safer afternoon air dips.
-3. **Indoor Air Hacks:** Step-by-step home interventions matched to budget (`Zero-Cost / DIY`, `Budget-Friendly`, `Full Upgrade`), including DIY box-fan filtration, sliding-window sealing, and low-fume cooking habits.
-4. **Quantified Sustainable Alternatives & Impact Modeling:** Real-world swaps paired with estimated PM2.5 inhalation cuts and CO₂ savings, plus an interactive **Choice Impact Simulator**.
+| Challenge 6 Requirement | Implementation & Exact Files |
+|---|---|
+| **1. Location & Lifestyle Context** | Live city search + presets via Open-Meteo Geocoding & Air Quality APIs (`src/services/airQuality.js`, `src/hooks/useAirQuality.js`), inline household profiler (`src/components/CityAndHouseholdBar.jsx`, `src/data/presets.js`), and interactive AQI/pollutant visualizations (`src/components/AqiOverviewBanner.jsx`, `src/components/charts/HourlySmogAreaChart.jsx`, `src/components/charts/PollutantGaugeDonut.jsx`). |
+| **2. Low-Emission Daily Routines** | Time-blocked exposure schedules (`Stay Indoors`, `Mask Advised`, `Better Window`) adapted to family vulnerabilities and commute modes (`src/services/geminiService.js`, `src/hooks/useActionPlan.js`, `src/components/ActionPlanCards.jsx`), plus dynamic 3-hour safe ventilation window detection (`src/utils/chartMath.js`). |
+| **3. Indoor Air Quality (IAQ) Hacks** | Budget-matched, step-by-step home interventions (`Zero-Cost / DIY`, `Budget-Friendly`, `Full Upgrade`) covering DIY box-fan filtration, sliding-window sealing, wet dust control, and kitchen exhaust (`src/services/geminiService.js`, `src/components/ActionPlanCards.jsx`, `src/utils/trackerUtils.js`). |
+| **4. Sustainable Alternatives & Quantified Direct Impact** | Quantified PM2.5 inhalation cuts and daily/annual CO₂ savings per swap (`src/services/geminiService.js`, `src/components/ActionPlanCards.jsx`), interactive habit modeling (`src/components/ChoiceImpactSimulator.jsx`, `src/utils/simulatorMath.js`), and 12-month cumulative projection charts (`src/components/charts/ExposureProjectionChart.jsx`, `src/components/SmogAssistantChat.jsx`). |
 
 ---
 

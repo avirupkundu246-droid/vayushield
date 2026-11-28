@@ -5,6 +5,13 @@ export const WHO_LIMITS = {
   o3: 100,
 };
 
+/**
+ * Classifies hourly air quality metrics into an actionable outdoor status label.
+ *
+ * @param {number} aqi - Hourly US AQI value.
+ * @param {number} pm25 - Hourly PM2.5 concentration in µg/m³.
+ * @returns {'Safe to Ventilate' | 'Mask Required' | 'Stay Indoors'} Recommended activity status.
+ */
 export function getHourlyActivityRecommendation(aqi, pm25) {
   const numAqi = Number(aqi || 0);
   const numPm25 = Number(pm25 || 0);
@@ -13,6 +20,12 @@ export function getHourlyActivityRecommendation(aqi, pm25) {
   return 'Stay Indoors';
 }
 
+/**
+ * Finds the contiguous 3-hour window with the lowest average PM2.5 concentration.
+ *
+ * @param {Array<{hour: string, pm25: number, aqi: number}>} hourly - 24-hour forecast entries.
+ * @returns {{startIndex: number, endIndex: number, startHour: string, endHour: string, avgPm25: number, avgAqi: number} | null} Best window summary or null when empty.
+ */
 export function findBestVentilationWindow(hourly) {
   if (!Array.isArray(hourly) || hourly.length === 0) {
     return null;
@@ -50,6 +63,13 @@ export function findBestVentilationWindow(hourly) {
   };
 }
 
+/**
+ * Computes normalized WHO guideline exceedance shares and household guidance per pollutant.
+ *
+ * @param {object} metrics - Live air quality metrics containing pm25, pm10, no2, and o3.
+ * @param {string[]} [family=[]] - Selected household vulnerability identifiers.
+ * @returns {Array<{id: string, label: string, value: number, unit: string, whoLimit: number, color: string, guidance: string, whoMultiple: number, sharePct: number}>} Pollutant breakdown entries.
+ */
 export function computePollutantBreakdown(metrics, family = []) {
   const safeFamily = Array.isArray(family) ? family : [];
   const hasSensitive =
@@ -117,6 +137,17 @@ export function computePollutantBreakdown(metrics, family = []) {
   });
 }
 
+/**
+ * Computes baseline vs. protected daily PM2.5 inhalation and a 12-month cumulative projection.
+ *
+ * @param {object} params - Projection inputs.
+ * @param {number} [params.aqi=200] - Current city US AQI.
+ * @param {number} [params.pm25=120] - Current city PM2.5 in µg/m³.
+ * @param {number} [params.pm25ReductionPct=0] - Active simulator PM2.5 reduction percentage.
+ * @param {number} [params.annualCo2SavedKg=0] - Projected annual CO2 savings in kg.
+ * @param {number} [params.completedChecklistRatio=0] - Ratio (0..1) of completed daily checklist tasks.
+ * @returns {{baselinePm25: number, protectedPm25: number, combinedReductionPct: number, checklistBonusPct: number, curve: Array<{month: number, label: string, cumulativeCo2Kg: number, cumulativePm25AvoidedMg: number}>}} Projection summary and 12-month curve.
+ */
 export function computeExposureProjection({
   aqi = 200,
   pm25 = 120,

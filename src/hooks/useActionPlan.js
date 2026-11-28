@@ -4,6 +4,7 @@ import {
   generatePersonalizedPlan,
   getActiveApiKey,
 } from '../services/geminiService';
+import { readSafeStorageJson, writeSafeStorageJson } from '../utils/storage';
 
 const TASKS_STORAGE_KEY = 'vayushield_completed_tasks_v1';
 
@@ -11,20 +12,28 @@ function getTodayDateKey() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function validateCompletedTasksPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (parsed.date !== getTodayDateKey() || !Array.isArray(parsed.ids)) return null;
+  const validIds = parsed.ids.filter((id) => typeof id === 'string' && id.length <= 40);
+  return validIds;
+}
+
+/**
+ * Custom hook managing the personalized smog action plan, daily checklist persistence,
+ * adaptive fallback generation, and Gemini rate-limit retry countdown.
+ *
+ * @param {object} params - Initial hook configuration.
+ * @param {object} params.initialCity - Initial selected city.
+ * @param {object} params.initialMetrics - Initial air quality metrics.
+ * @param {object} params.initialProfile - Initial household profile.
+ * @param {string} params.apiKey - Current user-provided Gemini API key.
+ * @returns {{plan: object, planMeta: object, isGenerating: boolean, planError: string, cooldownSeconds: number, isStaleForGemini: boolean, setIsStaleForGemini: Function, completedTaskIds: string[], toggleTask: Function, applyAdaptivePlan: Function, generatePlan: Function, setPlanError: Function}} Action plan state and handlers.
+ */
 export function useActionPlan({ initialCity, initialMetrics, initialProfile, apiKey }) {
-  const [completedTaskIds, setCompletedTaskIds] = useState(() => {
-    try {
-      const raw = localStorage.getItem(TASKS_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (parsed?.date === getTodayDateKey() && Array.isArray(parsed.ids)) {
-        return parsed.ids;
-      }
-      return [];
-    } catch {
-      return [];
-    }
-  });
+  const [completedTaskIds, setCompletedTaskIds] = useState(() =>
+    readSafeStorageJson(TASKS_STORAGE_KEY, validateCompletedTasksPayload, [])
+  );
 
   const [plan, setPlan] = useState(() =>
     buildDemoActionPlan(initialCity, initialMetrics, initialProfile)
@@ -41,14 +50,10 @@ export function useActionPlan({ initialCity, initialMetrics, initialProfile, api
   );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        TASKS_STORAGE_KEY,
-        JSON.stringify({ date: getTodayDateKey(), ids: completedTaskIds })
-      );
-    } catch {
-      // Ignore storage errors
-    }
+    writeSafeStorageJson(TASKS_STORAGE_KEY, {
+      date: getTodayDateKey(),
+      ids: completedTaskIds,
+    });
   }, [completedTaskIds]);
 
   useEffect(() => {

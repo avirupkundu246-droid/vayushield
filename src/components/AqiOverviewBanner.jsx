@@ -1,9 +1,10 @@
 import { RefreshCw } from 'lucide-react';
+import { memo } from 'react';
 import { getAqiSeverity } from '../data/presets';
 import HourlySmogAreaChart from './charts/HourlySmogAreaChart';
 import PollutantGaugeDonut from './charts/PollutantGaugeDonut';
 
-export default function AqiOverviewBanner({
+function AqiOverviewBanner({
   city,
   metrics,
   loading,
@@ -109,3 +110,5 @@ export default function AqiOverviewBanner({
     </section>
   );
 }
+
+export default memo(AqiOverviewBanner);

@@ -1,8 +1,13 @@
 import { SIMULATOR_ACTIONS } from '../data/presets';
 
 /**
- * Pure, deterministic calculation for the Choice Impact Simulator.
- * Uses compound diminishing returns for PM2.5 exposure reduction (capped at 86%).
+ * Computes compound PM2.5 exposure reduction, annual CO2 savings, and Lung Health Score
+ * for the Choice Impact Simulator using diminishing-returns math (capped at 86%).
+ *
+ * @param {string[]} enabledIds - Active simulator action IDs.
+ * @param {Record<string, number>} sliderValues - Map of action ID to numeric slider setting.
+ * @param {number} aqi - Active city US AQI value used to calibrate Lung Health Score.
+ * @returns {{pm25ReductionPct: number, annualCo2SavedKg: number, lungScore: number, breakdown: Array<object>}} Computed metrics and per-action breakdown.
  */
 export function calculateSimulatorMetrics(enabledIds, sliderValues, aqi) {
   const safeEnabled = Array.isArray(enabledIds) ? enabledIds : [];

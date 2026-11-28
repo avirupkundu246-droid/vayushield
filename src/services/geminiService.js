@@ -10,6 +10,7 @@ import {
 import { sanitizeUserText } from '../utils/sanitize';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
+export const GEMINI_FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
 export const ACTION_PLAN_SCHEMA = {
   type: 'object',
@@ -86,15 +87,24 @@ function describeProfile(profile) {
 }
 
 export class GeminiServiceError extends Error {
-  constructor(message, { isRateLimit = false, retryAfterSeconds = 0 } = {}) {
+  constructor(message, { isRateLimit = false, isUnavailable = false, retryAfterSeconds = 0 } = {}) {
     super(message);
     this.name = 'GeminiServiceError';
     this.isRateLimit = isRateLimit;
+    this.isUnavailable = isUnavailable;
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
+/**
+ * Parses Gemini SDK/HTTP errors into clean, human-readable GeminiServiceError instances.
+ *
+ * @param {unknown} err - Raw error thrown by @google/genai or network layer.
+ * @returns {GeminiServiceError} Structured error with rate-limit/unavailability flags.
+ */
 export function parseGeminiError(err) {
+  if (err instanceof GeminiServiceError) return err;
+
   const raw = String(err?.message || err || '');
   let parsedJson = null;
 
@@ -134,6 +144,18 @@ export function parseGeminiError(err) {
     );
   }
 
+  const isUnavailable =
+    code === 503 ||
+    statusStr.includes('UNAVAILABLE') ||
+    /503|unavailable|high demand|overloaded|capacity/i.test(raw);
+
+  if (isUnavailable) {
+    return new GeminiServiceError(
+      'Gemini models are experiencing high demand — showing adaptive plan.',
+      { isUnavailable: true }
+    );
+  }
+
   const isAuthError =
     code === 401 ||
     code === 403 ||
@@ -152,12 +174,52 @@ export function parseGeminiError(err) {
   );
 }
 
+async function runWithModelFallback(tryModel) {
+  let lastError = null;
+
+  for (const modelName of GEMINI_FALLBACK_MODELS) {
+    try {
+      return await tryModel(modelName);
+    } catch (err) {
+      const parsed = parseGeminiError(err);
+      if (parsed.isRateLimit) {
+        throw parsed;
+      }
+      if (parsed.isUnavailable) {
+        lastError = parsed;
+        continue;
+      }
+      throw parsed;
+    }
+  }
+
+  throw lastError || new GeminiServiceError('Gemini models are experiencing high demand — showing adaptive plan.', { isUnavailable: true });
+}
+
+/**
+ * Resolves the active Gemini API key from user input or VITE_GEMINI_API_KEY env var.
+ *
+ * @param {string} [userKey] - Optional API key entered by the user in the modal.
+ * @returns {string} Sanitized API key or empty string when running in Built-in Guide mode.
+ */
 export function getActiveApiKey(userKey) {
   const sanitized = sanitizeUserText(userKey || '', 120);
   if (sanitized) return sanitized;
   return sanitizeUserText(import.meta.env.VITE_GEMINI_API_KEY || '', 120);
 }
 
+/**
+ * Generates a structured, household-tailored smog action plan using Gemini with
+ * automatic fallback across GEMINI_FALLBACK_MODELS on 503/high-demand errors,
+ * or returns the built-in adaptive plan when no API key is configured.
+ *
+ * @param {object} params - Plan generation parameters.
+ * @param {object} params.city - Active city object with name and country.
+ * @param {object} params.metrics - Live air quality metrics (aqi, pm25, pm10, no2).
+ * @param {object} params.profile - Household profile (family, housing, commute, cookingFuel, budget).
+ * @param {string} [params.apiKey] - Optional user-provided Gemini API key.
+ * @returns {Promise<{plan: object, mode: 'live' | 'demo', modelUsed: string}>} Generated plan and metadata.
+ */
 export async function generatePersonalizedPlan({ city, metrics, profile, apiKey }) {
   const resolvedKey = getActiveApiKey(apiKey);
   if (!resolvedKey) {
@@ -188,36 +250,36 @@ export async function generatePersonalizedPlan({ city, metrics, profile, apiKey 
 
 Return strictly valid JSON matching the requested schema.`;
 
-  try {
-    const interaction = await ai.interactions.create({
-      model: GEMINI_MODEL,
-      input: prompt,
-      system_instruction: systemInstruction,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: ACTION_PLAN_SCHEMA,
-      },
-    });
-
-    const rawText = interaction.output_text || '';
-    const parsed = JSON.parse(rawText);
-    return {
-      plan: parsed,
-      mode: 'live',
-      modelUsed: GEMINI_MODEL,
-    };
-  } catch (interactionErr) {
-    const parsedErr = parseGeminiError(interactionErr);
-    if (parsedErr.isRateLimit) {
-      throw parsedErr;
-    }
-
-    // Secondary fallback to models.generateContent only for non-rate-limit compatibility errors
+  return runWithModelFallback(async (modelName) => {
     try {
+      const interaction = await ai.interactions.create({
+        model: modelName,
+        input: prompt,
+        system_instruction: systemInstruction,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: ACTION_PLAN_SCHEMA,
+        },
+      });
+
+      const rawText = interaction.output_text || '';
+      const parsed = JSON.parse(rawText);
+      return {
+        plan: parsed,
+        mode: 'live',
+        modelUsed: modelName,
+      };
+    } catch (interactionErr) {
+      const parsedErr = parseGeminiError(interactionErr);
+      if (parsedErr.isRateLimit || parsedErr.isUnavailable) {
+        throw parsedErr;
+      }
+
+      // Secondary fallback to models.generateContent only for non-rate-limit, non-503 compatibility errors
       const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
+        model: modelName,
         contents: prompt,
         config: {
           systemInstruction,
@@ -229,14 +291,24 @@ Return strictly valid JSON matching the requested schema.`;
       return {
         plan: parsed,
         mode: 'live',
-        modelUsed: GEMINI_MODEL,
+        modelUsed: modelName,
       };
-    } catch (fallbackErr) {
-      throw parseGeminiError(fallbackErr);
     }
-  }
+  });
 }
 
+/**
+ * Answers a user question in the Air Quality Advisor grounded in live AQI and household context.
+ *
+ * @param {object} params - Assistant query parameters.
+ * @param {string} params.question - Raw user question text.
+ * @param {object} params.city - Active city object.
+ * @param {object} params.metrics - Live air quality metrics.
+ * @param {object} params.profile - Household context selectors.
+ * @param {Array<{role: string, text: string}>} [params.history] - Recent chat turns.
+ * @param {string} [params.apiKey] - Optional user-provided Gemini API key.
+ * @returns {Promise<{answer: string, mode: 'live' | 'demo', modelUsed?: string}>} Advisor response.
+ */
 export async function askSmogAssistant({ question, city, metrics, profile, history, apiKey }) {
   const cleanQuestion = sanitizeUserText(question, 500);
   if (!cleanQuestion) {
@@ -271,40 +343,48 @@ Always ground your answer in the user's LIVE conditions:
     ? `${recentHistory}\nUser: ${cleanQuestion}`
     : cleanQuestion;
 
-  try {
-    const interaction = await ai.interactions.create({
-      model: GEMINI_MODEL,
-      input: inputPrompt,
-      system_instruction: systemInstruction,
-      store: false,
-    });
-
-    return {
-      answer: interaction.output_text || 'Unable to generate response.',
-      mode: 'live',
-    };
-  } catch (err) {
-    const parsedErr = parseGeminiError(err);
-    if (parsedErr.isRateLimit) {
-      throw parsedErr;
-    }
-
+  return runWithModelFallback(async (modelName) => {
     try {
+      const interaction = await ai.interactions.create({
+        model: modelName,
+        input: inputPrompt,
+        system_instruction: systemInstruction,
+        store: false,
+      });
+
+      return {
+        answer: interaction.output_text || 'Unable to generate response.',
+        mode: 'live',
+        modelUsed: modelName,
+      };
+    } catch (err) {
+      const parsedErr = parseGeminiError(err);
+      if (parsedErr.isRateLimit || parsedErr.isUnavailable) {
+        throw parsedErr;
+      }
+
       const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
+        model: modelName,
         contents: inputPrompt,
         config: { systemInstruction },
       });
       return {
         answer: response.text || 'Unable to generate response.',
         mode: 'live',
+        modelUsed: modelName,
       };
-    } catch (fallbackErr) {
-      throw parseGeminiError(fallbackErr);
     }
-  }
+  });
 }
 
+/**
+ * Builds a deterministic, household-tailored adaptive smog protection plan for offline/demo use.
+ *
+ * @param {object} city - Active city metadata.
+ * @param {object} metrics - Air quality metrics (aqi, pm25, pm10).
+ * @param {object} profile - Household vulnerabilities, housing, commute, cooking fuel, and budget tier.
+ * @returns {{executiveSummary: string, dailyRoutine: Array<object>, iaqHacks: Array<object>, sustainableAlternatives: Array<object>}} Structured action plan.
+ */
 export function buildDemoActionPlan(city, metrics, profile) {
   const severity = getAqiSeverity(metrics.aqi);
   const hasInfants = profile.family.includes('infants');
@@ -324,9 +404,8 @@ export function buildDemoActionPlan(city, metrics, profile) {
     .filter(Boolean)
     .join(', ') || 'your household';
 
-  const summary = `${city.name} is currently at US AQI ${metrics.aqi} (${severity.label}) with PM2.5 at ${metrics.pm25} µg/m³ (${(metrics.pm25 / 15).toFixed(1)}× WHO 24-hour guideline). Priority protection is required for ${vulnerableText}, focusing on ${
-    isSevere ? 'strict indoor sealing, clean-air bedroom zoning, and avoiding morning inversion plumes' : 'smart midday ventilation and filtered commutes'
-  }.`;
+  const summary = `${city.name} is currently at US AQI ${metrics.aqi} (${severity.label}) with PM2.5 at ${metrics.pm25} µg/m³ (${(metrics.pm25 / 15).toFixed(1)}× WHO 24-hour guideline). Priority protection is required for ${vulnerableText}, focusing on ${isSevere ? 'strict indoor sealing, clean-air bedroom zoning, and avoiding morning inversion plumes' : 'smart midday ventilation and filtered commutes'
+    }.`;
 
   const commuteAdvice =
     profile.commute === 'two-wheeler' || profile.commute === 'walk-cycle'
@@ -341,9 +420,8 @@ export function buildDemoActionPlan(city, metrics, profile) {
       status: isPoorOrWorse ? 'avoid' : 'caution',
       title: 'Peak Thermal Inversion Lock-In',
       guidance: isPoorOrWorse
-        ? `Cold ground air traps overnight vehicle and biomass smoke near street level. Keep all ${
-            profile.housing === 'high-rise' ? 'balcony doors' : 'ground-floor windows and doors'
-          } shut. Move morning walks indoors.`
+        ? `Cold ground air traps overnight vehicle and biomass smoke near street level. Keep all ${profile.housing === 'high-rise' ? 'balcony doors' : 'ground-floor windows and doors'
+        } shut. Move morning walks indoors.`
         : 'Light morning haze possible. Sensitive members should warm up indoors before stepping out.',
       targetGroup: hasInfants || hasElderly ? 'Infants, Seniors & Asthma Care' : 'All Household',
     },
@@ -367,11 +445,10 @@ export function buildDemoActionPlan(city, metrics, profile) {
       timeBlock: '05:30 – 11:00 PM',
       status: isPoorOrWorse ? 'avoid' : 'caution',
       title: 'Evening Rush & Cooking Peak',
-      guidance: `${
-        profile.cookingFuel === 'solid-fuel'
-          ? 'Avoid indoor smoke buildup: move cooking to ventilated outdoor alcove or transition to electric/LPG.'
-          : 'Run kitchen exhaust fan continuously while cooking and keep bedroom doors closed to preserve clean sleep air.'
-      }`,
+      guidance: `${profile.cookingFuel === 'solid-fuel'
+        ? 'Avoid indoor smoke buildup: move cooking to ventilated outdoor alcove or transition to electric/LPG.'
+        : 'Run kitchen exhaust fan continuously while cooking and keep bedroom doors closed to preserve clean sleep air.'
+        }`,
       targetGroup: hasInfants || hasAsthma ? 'Sleep Zone Protection' : 'Kitchen & Living Zone',
     },
   ];
@@ -379,61 +456,61 @@ export function buildDemoActionPlan(city, metrics, profile) {
   const housingSealHack =
     profile.housing === 'high-rise'
       ? {
-          title: 'Sliding Balcony & Window Track Draft Seal',
-          estimatedCost: profile.budget === 'zero-cost' ? '₹0 (Household items)' : '₹350 – ₹600',
-          effectiveness: 'Blocks 45–60% of wind-driven PM2.5 infiltration',
-          steps: [
-            'Clean aluminum sliding channels with a damp cloth to remove fine black soot.',
-            profile.budget === 'zero-cost'
-              ? 'Press rolled damp cotton towels or folded newspaper strips firmly along bottom door gaps and unused slider tracks.'
-              : 'Apply self-adhesive EPDM foam weatherstripping along vertical meeting stiles and install a silicone door sweep.',
-            'Test seal with an incense stick or tissue strip near edges on windy evenings.',
-          ],
-        }
+        title: 'Sliding Balcony & Window Track Draft Seal',
+        estimatedCost: profile.budget === 'zero-cost' ? '₹0 (Household items)' : '₹350 – ₹600',
+        effectiveness: 'Blocks 45–60% of wind-driven PM2.5 infiltration',
+        steps: [
+          'Clean aluminum sliding channels with a damp cloth to remove fine black soot.',
+          profile.budget === 'zero-cost'
+            ? 'Press rolled damp cotton towels or folded newspaper strips firmly along bottom door gaps and unused slider tracks.'
+            : 'Apply self-adhesive EPDM foam weatherstripping along vertical meeting stiles and install a silicone door sweep.',
+          'Test seal with an incense stick or tissue strip near edges on windy evenings.',
+        ],
+      }
       : {
-          title: 'Clean-Air Sanctuary Bedroom Zoning',
-          estimatedCost: profile.budget === 'zero-cost' ? '₹0 (DIY)' : '₹400 – ₹900',
-          effectiveness: 'Reduces overnight inhalation exposure by ~55%',
-          steps: [
-            'Designate the inner-most bedroom (away from main road dust) for infants, elderly, and asthma-sensitive members.',
-            'Seal bottom door gaps using rolled damp towels or a ₹250 under-door draft stopper.',
-            'Place an entry shoe rack and damp coir mat outside the main door so street dust is never tracked indoors.',
-          ],
-        };
+        title: 'Clean-Air Sanctuary Bedroom Zoning',
+        estimatedCost: profile.budget === 'zero-cost' ? '₹0 (DIY)' : '₹400 – ₹900',
+        effectiveness: 'Reduces overnight inhalation exposure by ~55%',
+        steps: [
+          'Designate the inner-most bedroom (away from main road dust) for infants, elderly, and asthma-sensitive members.',
+          'Seal bottom door gaps using rolled damp towels or a ₹250 under-door draft stopper.',
+          'Place an entry shoe rack and damp coir mat outside the main door so street dust is never tracked indoors.',
+        ],
+      };
 
   const budgetPurifierHack =
     profile.budget === 'full-upgrade'
       ? {
-          title: 'True HEPA H13 Purifier + Real-Time Laser PM2.5 Monitor',
-          estimatedCost: '₹9,500 – ₹18,000',
-          effectiveness: 'Captures 99.97% of 0.3µm ultrafine soot in 25 mins',
-          steps: [
-            'Size CADR to at least 4.8 air changes per hour (ACH) for the bedroom volume; avoid ionizers that emit ozone.',
-            'Position the purifier 1.5 ft away from walls and keep it on Medium/Sleep mode continuously.',
-            'Vacuum the outer pre-filter weekly outdoors and monitor indoor PM2.5 target < 25 µg/m³.',
-          ],
-        }
+        title: 'True HEPA H13 Purifier + Real-Time Laser PM2.5 Monitor',
+        estimatedCost: '₹9,500 – ₹18,000',
+        effectiveness: 'Captures 99.97% of 0.3µm ultrafine soot in 25 mins',
+        steps: [
+          'Size CADR to at least 4.8 air changes per hour (ACH) for the bedroom volume; avoid ionizers that emit ozone.',
+          'Position the purifier 1.5 ft away from walls and keep it on Medium/Sleep mode continuously.',
+          'Vacuum the outer pre-filter weekly outdoors and monitor indoor PM2.5 target < 25 µg/m³.',
+        ],
+      }
       : profile.budget === 'budget-friendly'
         ? {
-            title: 'DIY Corsi-Rosenthal Box Fan Air Purifier',
-            estimatedCost: '₹1,800 – ₹2,400',
-            effectiveness: 'Cuts indoor PM2.5 by 60–75% (comparable to commercial HEPA)',
-            steps: [
-              'Pair a standard 16–20 inch box/exhaust fan with a MERV-13 (or HEPA-grade AC) pleated filter taped to the intake side.',
-              'Seal every cardboard shroud seam with duct tape so zero unfiltered air bypasses the filter media.',
-              'Run on Medium speed in the closed bedroom for 45 mins before bedtime and overnight.',
-            ],
-          }
+          title: 'DIY Corsi-Rosenthal Box Fan Air Purifier',
+          estimatedCost: '₹1,800 – ₹2,400',
+          effectiveness: 'Cuts indoor PM2.5 by 60–75% (comparable to commercial HEPA)',
+          steps: [
+            'Pair a standard 16–20 inch box/exhaust fan with a MERV-13 (or HEPA-grade AC) pleated filter taped to the intake side.',
+            'Seal every cardboard shroud seam with duct tape so zero unfiltered air bypasses the filter media.',
+            'Run on Medium speed in the closed bedroom for 45 mins before bedtime and overnight.',
+          ],
+        }
         : {
-            title: 'Zero-Cost Wet Dust Capture & Steam Humidity Control',
-            estimatedCost: '₹0',
-            effectiveness: 'Cuts resuspended indoor PM10 & soot by ~35%',
-            steps: [
-              'Ban dry brooming and dry dusters—wet-mop floors twice daily with plain water or mild vinegar.',
-              'Wipe window sills, fan blades, and kids’ play mats with a damp microfiber cloth every morning.',
-              'Keep indoor humidity around 45–55% (simmer a pot of water briefly if winter heaters dry the air) so particles settle faster.',
-            ],
-          };
+          title: 'Zero-Cost Wet Dust Capture & Steam Humidity Control',
+          estimatedCost: '₹0',
+          effectiveness: 'Cuts resuspended indoor PM10 & soot by ~35%',
+          steps: [
+            'Ban dry brooming and dry dusters—wet-mop floors twice daily with plain water or mild vinegar.',
+            'Wipe window sills, fan blades, and kids’ play mats with a damp microfiber cloth every morning.',
+            'Keep indoor humidity around 45–55% (simmer a pot of water briefly if winter heaters dry the air) so particles settle faster.',
+          ],
+        };
 
   const cookingHack = {
     title:
